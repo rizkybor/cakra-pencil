@@ -50,6 +50,9 @@ New standards, indoor maps and cutting tools. Mac and iPad.
 ### Course planning
 
 - **Fixed:** a control used by several courses keeps its number in the same spot on every course (and in "All controls"): the number placement looks at the legs of all courses, not only the open one.
+- **Fixed:** printed control descriptions follow the IOF 2024 sample sheet: ink in DeviceCMYK (black 0/0/0/100 without rich black, purple 35/85/0/0), line weights relative to the box (thin 1/48, thick 1/20 of a box: 0.125 / 0.30 mm at 6 mm), thick lines between the heading rows and below the start, start triangle pointing right, codes in bold.
+- **Fixed:** north lines in the PDF are DeviceCMYK (default blue = IOF blue 100/0/0/0) instead of RGB.
+- **New:** rectangles and ellipses on the course map: fill None / Transparent / Solid.
 - **New:** Node Tool (A) on the Course page: reshape course objects: drag a point, tap the outline to add one, double-tap a point to remove it. Rectangles and 709 out-of-bounds areas become free polygons; ellipses resize by their corners.
 - **Improved:** Description position shows the printed map of the course behind the box, so it can be placed clear of controls and map detail.
 - **New:** control order list: pick several controls (○) and remove them from the course at once; ⊕ on a row adds the next tapped control (grey or new) right after it, and further taps continue in order; ↑ ↓ and ⊖ are always shown (no Reorder button).

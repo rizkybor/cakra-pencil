@@ -1172,20 +1172,20 @@ struct DescriptionSheetView: View {
             if !sheet.title.isEmpty {
                 Text(sheet.title).font(.system(size: CP.fs(14), weight: .semibold)).multilineTextAlignment(.center).lineLimit(2)
                     .minimumScaleFactor(0.7).padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .center).frame(height: cell)
-                    .overlay(alignment: .bottom) { line(1) }
+                    .overlay(alignment: .bottom) { line(2.5) }
             }
             ForEach([sheet.organizer, sheet.classes].filter { !$0.isEmpty }, id: \.self) { t in
                 Text(t).font(.system(size: CP.fs(13))).multilineTextAlignment(.center).lineLimit(1).minimumScaleFactor(0.7)
                     .padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .center).frame(height: cell)
-                    .overlay(alignment: .bottom) { line(1) }
+                    .overlay(alignment: .bottom) { line(2.5) }
             }
             HStack(spacing: 0) {
                 Text(sheet.courseName).font(.system(size: CP.fs(14), weight: .semibold)).padding(.leading, 6).frame(maxWidth: .infinity, alignment: .leading)
-                Text(sheet.lengthText).font(CP.mono(13)).frame(width: cell * 1.8).overlay(alignment: .leading) { vline() }
-                Text(sheet.climbText).font(CP.mono(13)).frame(width: cell * 1.6).overlay(alignment: .leading) { vline() }
+                Text(sheet.lengthText).font(CP.mono(13)).frame(width: cell * 1.8).overlay(alignment: .leading) { vline(2.5) }
+                Text(sheet.climbText).font(CP.mono(13)).frame(width: cell * 1.6).overlay(alignment: .leading) { vline(2.5) }
             }
             .frame(height: cell)
-            .overlay(alignment: .bottom) { line(1) }
+            .overlay(alignment: .bottom) { line(2.5) }
             ForEach(Array(sheet.rows.enumerated()), id: \.offset) { i, row in
                 Button { if let k = row.controlIndex { onTapControl(k) } } label: {
                     Group {
@@ -1202,7 +1202,7 @@ struct DescriptionSheetView: View {
                                 Group {
                                     switch row.kind {
                                     case .control: Text(row.number).font(.system(size: CP.fs(17), weight: .medium))
-                                    default: ControlGlyph(kind: row.kind, color: ink).frame(width: 24, height: 24)
+                                    default: ControlGlyph(kind: row.kind, color: ink, startPointsRight: true).frame(width: 24, height: 24)
                                     }
                                 }
                                 .frame(maxWidth: symbols ? .infinity : cell, maxHeight: .infinity)
@@ -1319,6 +1319,8 @@ struct ControlFlagIcon: View {
 struct ControlGlyph: View {
     let kind: ControlKind
     var color = Color(hexString: "#A626FF")
+    /// Start triangle pointing right, as in column A of the IOF description sheet (default: pointing up).
+    var startPointsRight = false
     var body: some View {
         let purple = color
         Canvas { ctx, size in
@@ -1333,8 +1335,8 @@ struct ControlGlyph: View {
             case .start:
                 var p = Path()
                 for i in 0..<3 {
-                    let a = -Double.pi / 2 + Double(i) * 2 * .pi / 3
-                    let q = CGPoint(x: c.x + r * cos(a), y: c.y + r * sin(a) + r * 0.15)
+                    let a = (startPointsRight ? 0 : -Double.pi / 2) + Double(i) * 2 * .pi / 3
+                    let q = CGPoint(x: c.x + r * cos(a) + (startPointsRight ? -r * 0.15 : 0), y: c.y + r * sin(a) + (startPointsRight ? 0 : r * 0.15))
                     if i == 0 { p.move(to: q) } else { p.addLine(to: q) }
                 }
                 p.closeSubpath()
@@ -2228,8 +2230,14 @@ private struct CourseItemEditor: View {
                     .accessibilityIdentifier("courseTextItalic")
                 }
             case .rectangle, .ellipse:
-                Toggle("Transparent fill (e.g. out-of-bounds area)", isOn: Binding(get: { item.isFilled },
-                                                                                 set: { v in model.updateCourseItem(item.id) { $0.filled = v ? true : nil } }))
+                // None / transparent (e.g. out-of-bounds area, map shows through) / solid (e.g. a cover or a panel).
+                Segmented("Fill", selection: Binding(get: { !item.isFilled ? 0 : (item.isSolidFill ? 2 : 1) }, set: { v in
+                    model.updateCourseItem(item.id) {
+                        $0.filled = v == 0 ? nil : true
+                        $0.fillOpacity = v == 2 ? 1 : nil
+                    }
+                }), [.init(0, "None"), .init(1, "Transparent"), .init(2, "Solid")])
+                .accessibilityIdentifier("courseShapeFill")
             case .image:
                 Stepper(value: Binding(get: { item.widthMM ?? CourseItem.defaultImageWidthMM },
                                        set: { v in model.updateCourseItem(item.id) { $0.widthMM = v } }),

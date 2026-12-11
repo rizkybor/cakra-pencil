@@ -73,8 +73,10 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
     public var text: String?
     /// Letter height on paper (mm).
     public var textHeightMM: Double?
-    /// Rectangle/ellipse filled with transparent purple (e.g. out-of-bounds area).
+    /// Rectangle/ellipse filled (e.g. out-of-bounds area).
     public var filled: Bool?
+    /// Fill opacity when `filled` (nil = transparent, `transparentFillOpacity`; 1 = solid).
+    public var fillOpacity: Double?
     /// File name in the project package's image folder.
     public var imageName: String?
     /// Image height / width.
@@ -138,6 +140,9 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
     /// Quick colors for layout design (besides the free color picker).
     public static let swatches = ["#A626FF", "#000000", "#E8202A", "#0072CE", "#00A651", "#F7941D", "#FFFFFF"]
     public var isFilled: Bool { filled ?? false }
+    public static let transparentFillOpacity = 0.35
+    public var effectiveFillOpacity: Double { min(max(fillOpacity ?? Self.transparentFillOpacity, 0), 1) }
+    public var isSolidFill: Bool { isFilled && effectiveFillOpacity >= 0.999 }
 
     public var displayName: String {
         switch kind {
@@ -343,7 +348,7 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
         case .rectangle, .ellipse:
             let pts = outline
             guard pts.count >= 3 else { return [] }
-            return (isFilled ? [.fill(pts, opacity: 0.35)] : []) + [.polyline(pts, closed: true)]
+            return (isFilled ? [.fill(pts, opacity: effectiveFillOpacity)] : []) + [.polyline(pts, closed: true)]
         case .line:
             return points.count >= 2 ? [.polyline(points, closed: false)] : []
         case .mapIssue, .markedRoute, .outOfBoundsBoundary, .outOfBoundsArea, .crossingPoint, .outOfBoundsRoute, .firstAid,

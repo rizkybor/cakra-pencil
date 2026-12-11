@@ -156,9 +156,9 @@ final class ControlDescriptions2024Tests: XCTestCase {
         XCTAssertEqual(d.rows[10].text, "Mandatory crossing point", "No length for 15.3")
         XCTAssertEqual(d.rows.last?.finishRoute, .taped)
         XCTAssertEqual(d.rows.last?.text, "250 m from last control to finish, follow taped route")
-        // Thick: both sides of each special instruction and after every 3rd control.
+        // Thick: below 14.1 and the start (IOF sample sheet), both sides of each special instruction, after every 3rd control.
         let thick = d.rows.indices.filter { d.rows[$0].thickBelow }
-        XCTAssertEqual(thick, [3, 4, 5, 6, 7, 9, 10])
+        XCTAssertEqual(thick, [0, 1, 3, 4, 5, 6, 7, 9, 10])
         XCTAssertNil(d.rows[0].controlIndex)
         XCTAssertEqual(d.rows[2].controlIndex, 1, "Control rows map to the course list")
         XCTAssertEqual(d.rows.filter { $0.isFullWidth(symbols: true) }.count, 5)
@@ -183,7 +183,7 @@ final class ControlDescriptions2024Tests: XCTestCase {
         let (set, c) = course()
         XCTAssertEqual(c.effectiveFinishRoute, .navigate, "Default 16.3")
         let d = DescriptionSheet(set, course: c)
-        XCTAssertEqual(d.rows.indices.filter { d.rows[$0].thickBelow }, [3, 6])
+        XCTAssertEqual(d.rows.indices.filter { d.rows[$0].thickBelow }, [0, 3, 6])
         XCTAssertEqual(DescriptionSheet.climbText(212), "210 m")
         XCTAssertEqual(DescriptionSheet.climbText(2), "0 m")
         XCTAssertEqual(DescriptionSheet.climbText(nil), "")
@@ -275,5 +275,30 @@ final class ControlDescriptions2024Tests: XCTestCase {
                 XCTAssertEqual(n * dash + (n - 1) * gap, length, accuracy: 1e-9, row.text)
             }
         }
+    }
+}
+
+/// Line weights of the printed description sheet (IOF 2024 sample sheet) and filled course shapes.
+final class DescriptionSheetPrintTests: XCTestCase {
+    func testLineWeightsFollowTheBoxSize() {
+        // 6 mm box: thin 0.125 mm, thick 0.30 mm.
+        let cell = 6 * 72 / 25.4
+        XCTAssertEqual(cell * GeoPDFExporter.descriptionThinLine * 25.4 / 72, 0.125, accuracy: 0.001)
+        XCTAssertEqual(cell * GeoPDFExporter.descriptionThickLine * 25.4 / 72, 0.30, accuracy: 0.001)
+        XCTAssertGreaterThan(GeoPDFExporter.descriptionThickLine / GeoPDFExporter.descriptionThinLine, 2)
+    }
+
+    func testSolidAndTransparentShapeFill() {
+        var r = CourseItem(kind: .rectangle, points: [Point2D(x: 0, y: 0), Point2D(x: 10, y: 10)])
+        XCTAssertFalse(r.marks(sheet: SheetSpec(scaleDenominator: 4000)).contains { if case .fill = $0 { return true } else { return false } })
+        r.filled = true
+        XCTAssertTrue(r.marks(sheet: SheetSpec(scaleDenominator: 4000)).contains { if case let .fill(_, o) = $0 { return o == CourseItem.transparentFillOpacity } else { return false } })
+        r.fillOpacity = 1
+        XCTAssertTrue(r.isSolidFill)
+        XCTAssertTrue(r.marks(sheet: SheetSpec(scaleDenominator: 4000)).contains { if case let .fill(_, o) = $0 { return o == 1 } else { return false } })
+        // Older objects without the key decode as transparent.
+        let old = try! JSONDecoder().decode(CourseItem.self, from: JSONEncoder().encode(CourseItem(kind: .ellipse, points: r.points, filled: true)))
+        XCTAssertNil(old.fillOpacity)
+        XCTAssertEqual(old.effectiveFillOpacity, CourseItem.transparentFillOpacity)
     }
 }

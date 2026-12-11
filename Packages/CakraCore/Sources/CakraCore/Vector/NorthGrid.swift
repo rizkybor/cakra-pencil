@@ -22,7 +22,7 @@ public struct NorthGrid: Codable, Hashable, Sendable {
     public var includeInExport: Bool
 
     public init(isEnabled: Bool = false, reference: Reference = .grid, declinationDeg: Double = 0, spacingM: Double = 250,
-                colorHex: String = "#00A0E6", opacity: Double = 0.8, lineWidthMM: Double = 0.18, includeInExport: Bool = true) {
+                colorHex: String = NorthGrid.defaultColorHex, opacity: Double = 0.8, lineWidthMM: Double = 0.18, includeInExport: Bool = true) {
         self.isEnabled = isEnabled
         self.reference = reference
         self.declinationDeg = declinationDeg
@@ -45,6 +45,8 @@ public struct NorthGrid: Codable, Hashable, Sendable {
         let w = (s.northLineBlueWidthMM * s.enlargement(scale: scale) * 1000).rounded() / 1000
         return NorthGrid(spacingM: s.northLineSpacingM, opacity: 1, lineWidthMM: w)
     }
+    /// Default line colour on screen (printed as IOF blue 100/0/0/0).
+    public static let defaultColorHex = "#00A0E6"
     public static let spacingRangeM: ClosedRange<Double> = 10...5000
 
     /// Line angle from grid north (degrees, clockwise).

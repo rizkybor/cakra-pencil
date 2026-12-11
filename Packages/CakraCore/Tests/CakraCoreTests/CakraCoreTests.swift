@@ -1825,13 +1825,14 @@ extension CoursePlannerTests {
                                                                         strokes: [], features: [], descriptions: d,
                                                                         printLayout: CoursePrintLayout())), as: UTF8.self)
         XCTAssertTrue(pdf.contains("(Makopala Universitas) Tj"))
-        XCTAssertFalse(pdf.contains("0.651 0.149 1 RG"), "Default: black description")
+        XCTAssertTrue(pdf.contains("0 0 0 1 K 0 0 0 1 k"), "Default: black description in DeviceCMYK (no rich black)")
+        XCTAssertFalse(pdf.contains("0 0 0 RG"), "No RGB in the description table")
         var purple = CoursePrintLayout()
         purple.descriptionColor = .purple
         let pdf2 = String(decoding: GeoPDFExporter.document(GeoPDFRequest(title: "Uji", frame: frame, sheet: sheet, zone: UTMZone(epsg: 32748)!,
                                                                          strokes: [], features: [], descriptions: d,
                                                                          printLayout: purple)), as: UTF8.self)
-        XCTAssertTrue(pdf2.contains("0.651 0.149 1 RG 0.651 0.149 1 rg"), "Purple description like controls")
+        XCTAssertTrue(pdf2.contains("0.35 0.85 0 0 K 0.35 0.85 0 0 k"), "Purple description like controls: IOF purple 35/85/0/0")
         let decoded = try JSONDecoder().decode(CoursePrintLayout.self, from: JSONEncoder().encode(purple))
         XCTAssertEqual(decoded.descriptionColor, .purple)
         // Old packages without the organizer key still load.

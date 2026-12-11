@@ -237,7 +237,9 @@ public enum GeoPDFExporter {
         c += "1 J 1 j [] 0 d\n"
         // North grid and pencil sketch on top of the map objects.
         if let g = req.grid, g.isEnabled, g.includeInExport {
-            c += "q /GSGrid gs \(rgb(g.colorHex)) RG \(n(g.lineWidthMM * ptPerMM)) w\n"
+            // 601 north lines are a map symbol: DeviceCMYK, the default blue = IOF blue 100/0/0/0.
+            let gridInk = g.colorHex.uppercased() == NorthGrid.defaultColorHex ? "1 0 0 0" : cmykString(g.colorHex)
+            c += "q /GSGrid gs \(gridInk) K \(n(g.lineWidthMM * ptPerMM)) w\n"
             for (a, b) in g.lines(in: req.frame) { c += "\(pt(a)) m \(pt(b)) l S\n" }
             c += "Q\n"
         }
@@ -463,33 +465,42 @@ public enum GeoPDFExporter {
         let s = cell / (7 * ptPerMM)  // font size follows the cell size
         let width = cell * 8
         let height = descriptionTableHeight(d, cell: cell)
+        // Line weights relative to the box, as in the IOF sample sheet: thin ≈ 1/48, thick ≈ 1/20 of a box
+        // (6 mm box: 0.125 / 0.30 mm). Thick: outer frame, between heading rows, below the start, after every
+        // 3rd control, around special instructions, and the column lines C|D and F|G.
+        let thin = cell * descriptionThinLine, thick = cell * descriptionThickLine
         var y = yTop
         var c = "q\n"
-        if background { c += "1 1 1 rg \(n(x0)) \(n(yTop - height)) \(n(width)) \(n(height)) re f\n" }
-        let ink = rgbComponents(hex: color.hex) ?? (0, 0, 0)
-        let inkRGB = "\(n(ink.0)) \(n(ink.1)) \(n(ink.2))"
-        c += "\(inkRGB) RG \(inkRGB) rg \(n(0.5 * s)) w\n"
+        // DeviceCMYK like the map: black 0/0/0/100 (no rich black), purple 35/85/0/0 (IOF Printing and Colour Definitions).
+        if background { c += "0 0 0 0 k \(n(x0)) \(n(yTop - height)) \(n(width)) \(n(height)) re f\n" }
+        let ink = color == .black ? "0 0 0 1" : cmykString(color.hex)
+        c += "\(ink) K \(ink) k \(n(thin)) w\n"
         func text(_ str: String, x: Double, y: Double, size: Double, center: Bool = false, maxWidth: Double = 0, font: String = "F1") {
             let w = textWidth(str, size: size, bold: font == "F2")
             let tx = center ? x + (maxWidth - w) / 2 : x
             c += "BT /\(font) \(n(size)) Tf \(n(tx)) \(n(y)) Td (\(pdfString(str))) Tj ET\n"
         }
         func box(_ x: Double, _ y: Double, _ w: Double, _ h: Double) { c += "\(n(x)) \(n(y)) \(n(w)) \(n(h)) re S\n" }
+        func thickH(_ y: Double) { c += "\(n(thick)) w \(n(x0)) \(n(y)) m \(n(x0 + width)) \(n(y)) l S \(n(thin)) w\n" }
+        func thickV(_ x: Double, _ y: Double, _ h: Double) { c += "\(n(thick)) w \(n(x)) \(n(y)) m \(n(x)) \(n(y + h)) l S \(n(thin)) w\n" }
 
         if !d.isContinuation, !d.title.isEmpty {
             y -= cell
             box(x0, y, width, cell)
             text(fit(d.title, width: width - 4, size: 9 * s, bold: true), x: x0, y: y + cell * 0.32, size: 9 * s, center: true, maxWidth: width, font: "F2")
+            thickH(y)
         }
         if !d.isContinuation, !d.organizer.isEmpty {
             y -= cell
             box(x0, y, width, cell)
             text(fit(d.organizer, width: width - 4, size: 7.5 * s), x: x0, y: y + cell * 0.34, size: 7.5 * s, center: true, maxWidth: width)
+            thickH(y)
         }
         if !d.isContinuation, !d.classes.isEmpty {
             y -= cell
             box(x0, y, width, cell)
             text(fit(d.classes, width: width - 4, size: 7.5 * s), x: x0, y: y + cell * 0.34, size: 7.5 * s, center: true, maxWidth: width)
+            thickH(y)
         }
         if !d.isContinuation {
             y -= cell
@@ -497,10 +508,12 @@ public enum GeoPDFExporter {
             text(fit(d.courseName, width: cell * 4 - 4, size: 9 * s, bold: true), x: x0 + 3 * s, y: y + cell * 0.32, size: 9 * s, font: "F2")
             text(d.lengthText, x: x0 + cell * 4, y: y + cell * 0.32, size: 8 * s, center: true, maxWidth: cell * 2)
             text(d.climbText, x: x0 + cell * 6, y: y + cell * 0.32, size: 8 * s, center: true, maxWidth: cell * 2)
+            thickV(x0 + cell * 4, y, cell); thickV(x0 + cell * 6, y, cell)
+            thickH(y)
         }
 
         func thickLine(_ row: DescriptionSheet.Row, _ y: Double) {
-            if row.thickBelow { c += "\(n(1.5 * s)) w \(n(x0)) \(n(y)) m \(n(x0 + width)) \(n(y)) l S \(n(0.5 * s)) w\n" }
+            if row.thickBelow { thickH(y) }
         }
         for row in d.rows {
             y -= cell
@@ -525,18 +538,18 @@ public enum GeoPDFExporter {
             if symbols {
                 // C–H: one cell per column; thick lines after C and F like the IOF sheet.
                 for k in 2..<8 { box(x0 + cell * Double(k), y, cell, cell) }
-                c += "\(n(1.2 * s)) w \(n(x0 + cell * 3)) \(n(y)) m \(n(x0 + cell * 3)) \(n(y + cell)) l S "
-                    + "\(n(x0 + cell * 6)) \(n(y)) m \(n(x0 + cell * 6)) \(n(y + cell)) l S \(n(0.5 * s)) w\n"
+                thickV(x0 + cell * 3, y, cell); thickV(x0 + cell * 6, y, cell)
             } else {
                 box(x0 + cell * 2, y, cell * 6, cell)
             }
             let mid = (x: x0 + cell / 2, y: y + cell / 2)
             switch row.kind {
             case .start:
+                // Pointing right, as in column A of the IOF sample sheet.
                 let r = cell * 0.32
                 let pts = (0..<3).map { i -> String in
-                    let a = Double.pi / 2 + Double(i) * 2 * .pi / 3
-                    return "\(n(mid.x + r * cos(a))) \(n(mid.y + r * sin(a)))"
+                    let a = Double(i) * 2 * .pi / 3
+                    return "\(n(mid.x - r * 0.15 + r * cos(a))) \(n(mid.y + r * sin(a)))"
                 }
                 c += "\(pts[0]) m \(pts[1]) l \(pts[2]) l h S\n"
             case .finish:
@@ -544,7 +557,7 @@ public enum GeoPDFExporter {
                 c += circlePath(center: Point2D(x: 0, y: 0), r: cell * 0.34, { "\(n(mid.x + $0.x)) \(n(mid.y + $0.y))" }) + "S\n"
             case .control:
                 text(row.number, x: x0, y: y + cell * 0.3, size: 10 * s, center: true, maxWidth: cell, font: "F2")
-                text(row.code, x: x0 + cell, y: y + cell * 0.3, size: 10 * s, center: true, maxWidth: cell)
+                text(row.code, x: x0 + cell, y: y + cell * 0.3, size: 10 * s, center: true, maxWidth: cell, font: "F2")
             }
             if symbols {
                 let desc = row.description
@@ -574,9 +587,13 @@ public enum GeoPDFExporter {
             }
             thickLine(row, y)
         }
-        c += "\(n(1.5 * s)) w \(n(x0)) \(n(y)) \(n(width)) \(n(yTop - y)) re S\nQ\n"
+        c += "\(n(thick)) w \(n(x0)) \(n(y)) \(n(width)) \(n(yTop - y)) re S\nQ\n"
         return (c, height)
     }
+
+    /// Description sheet line weights as a fraction of the box side (IOF Control Descriptions 2024 sample sheet).
+    public static let descriptionThinLine = 1.0 / 48
+    public static let descriptionThickLine = 1.0 / 20
 
     /// Helvetica text width (estimate from average character width).
     static func textWidth(_ s: String, size: Double, bold: Bool = false) -> Double {
