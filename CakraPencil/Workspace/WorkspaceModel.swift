@@ -1434,4 +1434,6 @@ enum CourseEditMode: Equatable {
     case move
     /// Cut leg: tap a leg of the open course = add a gap there; tap a gap = remove it.
     case legGap
+    /// Node Tool: reshape course objects (drag a node, tap the outline = new node, double-tap a node = remove it).
+    case nodes
 }

@@ -67,6 +67,14 @@ extension WorkspaceModel {
         onLiveCourseChange?()
     }
 
+    /// Node Tool during a drag: replace the object without undo; `commitCourseEdit(from:)` records one step.
+    func replaceCourseItemLive(_ item: CourseItem) {
+        guard var items = courseSet.items, let i = items.firstIndex(where: { $0.id == item.id }) else { return }
+        items[i] = item
+        courseSet.items = items
+        onLiveCourseChange?()
+    }
+
     /// Topmost object hit by the touch (objects in other courses can't be selected).
     func courseItem(near p: Point2D, radiusM: Double) -> CourseItem? {
         courseSet.items(for: selectedCourse).reversed().first { $0.hitDistance(to: p, sheet: project.sheet) <= radiusM }

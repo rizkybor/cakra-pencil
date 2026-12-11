@@ -119,6 +119,16 @@ extension WorkspaceModel {
         tool = .control
     }
 
+    /// Course Node Tool: reshape lines, rectangles / out-of-bounds areas (as polygons) and ellipses.
+    func useCourseNodeTool() {
+        courseItemTool = nil
+        courseInsertIndex = nil
+        courseEditMode = .nodes
+        tool = .control
+        selectedControlID = nil
+        if let item = selectedCourseItem, item.nodes.isEmpty { selectedCourseItemID = nil }
+    }
+
     /// Cut leg tool: gaps in the course line of the open course.
     func useLegGapTool() {
         courseItemTool = nil
