@@ -228,6 +228,8 @@ struct MapImportSheet: View {
         if let courses = c.courses { parts.append("\(courses.courses.count) courses, \(courses.controls.count) controls") }
         if c.report.skippedText > 0 { parts.append("\(c.report.skippedText) texts skipped") }
         if c.report.skippedPoints > 0 { parts.append("\(c.report.skippedPoints) point objects skipped") }
+        if c.report.borderLines > 0 { parts.append("\(c.report.borderLines) area outlines added") }
+        if c.report.skippedTooFewPoints > 0 { parts.append("\(c.report.skippedTooFewPoints) objects without enough points skipped") }
         return parts.joined(separator: " · ")
     }
 }

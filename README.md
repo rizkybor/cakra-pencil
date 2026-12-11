@@ -63,7 +63,8 @@ files that open on both iPad and Mac.
 **Files and export**
 - `.occa` project files that open on both iPad and Mac (Files, Finder, AirDrop).
 - Import OCAD 10–2018 (.ocd) and OOM (.omap / .xmap) maps, and OCAD course setting files (controls and courses) —
-  into a project, or straight from the project list as a new project.
+  into a project, or straight from the project list as a new project. OCAD line decorations (fence tags, bridge ends)
+  and area border lines (building outlines, canopy edges) come along.
 - Export PNG / TIFF / JPEG + world file, georeferenced PDF (GeoPDF), OOM .omap, DXF, IOF XML 3.0, contours to
   Shapefile / KML / KMZ — optionally with the georeferenced basemap underneath. Back to OCAD: DXF for the map,
   IOF XML 3.0 for the courses (OCAD Course Setting import), raster + world file or GeoPDF as a background map.

@@ -29,6 +29,11 @@ public struct PointElement: Codable, Hashable, Sendable {
         self.flatEnds = flatEnds
     }
 
+    /// A line element that ends on its start point: drawn closed so that corner is joined too.
+    public var isClosedLine: Bool {
+        kind == .line && points.count > 2 && points.first!.distance(to: points.last!) < 1e-6
+    }
+
     /// Outermost radius of the element (mm), for the symbol size and selection area.
     public var extentMM: Double {
         switch kind {
@@ -87,6 +92,7 @@ public enum PointSymbolRenderer {
                     ctx.setLineWidth(max(e.lineWidthMM * k, 0.5))
                     ctx.setLineCap(e.flatEnds == true ? .butt : .round)
                     ctx.setLineJoin(e.flatEnds == true ? .miter : .round)
+                    if e.isClosedLine { ctx.closePath() }   // joined corner where it ends on its start (521.15 square)
                     ctx.strokePath()
                 }
             }

@@ -130,7 +130,7 @@ public enum GeoPDFExporter {
                     for q in el.points.dropFirst() { s += "\(at(q)) l\n" }
                     let ends = el.flatEnds == true ? "0 J 0 j " : ""
                     c += el.kind == .area ? "\(fillOp(el.colorHex))\n\(s)h f\n"
-                        : "\(ends)\(strokeOp(el.colorHex)) \(n(el.lineWidthMM * ptPerMM)) w\n\(s)S\n\(ends.isEmpty ? "" : "1 J 1 j\n")"
+                        : "\(ends)\(strokeOp(el.colorHex)) \(n(el.lineWidthMM * ptPerMM)) w\n\(s)\(el.isClosedLine ? "h " : "")S\n\(ends.isEmpty ? "" : "1 J 1 j\n")"
                 }
             }
         }
