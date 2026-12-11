@@ -119,6 +119,9 @@ public struct Feature: Codable, Identifiable, Hashable, Sendable {
     /// import, not with a symbol set's symbol of the same code (the map's own variants such as 518.3 or 501.110 would
     /// otherwise get another symbol's look or none). Cleared when the object gets another symbol.
     public var fileSymbol: Bool?
+    /// Objects with the same group id form a group (Group ⌘G): the Move Tool selects, moves, scales and rotates them
+    /// together. nil = not grouped.
+    public var groupID: UUID?
 
     public init(id: UUID = UUID(), name: String = "", kind: FeatureKind, colorHex: String, widthMM: Double,
                 nodes: [BezierNode], isVisible: Bool = true, isLocked: Bool = false, createdAt: Date = Date(),
