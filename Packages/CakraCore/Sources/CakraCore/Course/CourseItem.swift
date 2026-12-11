@@ -336,11 +336,12 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
     /// purple levels; text, shapes and images are layout objects drawn on top of the map (upper level).
     public func marks(sheet: SheetSpec) -> [CourseMark] {
         var body = shapeMarks(sheet: sheet)
-        if !body.isEmpty, !kind.isIOFSymbol { body = [.level(.upper)] + body + [.level(nil)] }
+        if !body.isEmpty, !kind.isIOFSymbol { body = [.level(.upper), .layout(true)] + body + [.layout(false), .level(nil)] }
         if kind == .text, !body.isEmpty, bold == true || italic == true {
             body = [.font(bold: bold == true, italic: italic == true)] + body + [.font(bold: false, italic: false)]
         }
-        guard let colorHex, !body.isEmpty, kind != .image else { return body }
+        // IOF course symbols are part of the course overprint: always IOF purple (35/85/0/0), never a custom colour.
+        guard let colorHex, !body.isEmpty, kind != .image, !kind.isIOFSymbol else { return body }
         return [.color(colorHex)] + body + [.color(nil)]
     }
 

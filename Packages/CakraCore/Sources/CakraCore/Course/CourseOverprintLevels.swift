@@ -12,7 +12,7 @@ extension CourseOverprint {
         for m in marks {
             switch m {
             case let .level(l): level = l ?? .lower
-            case .color, .font, .width:
+            case .color, .font, .width, .layout:
                 lower.append(m)
                 upper.append(m)
             default:
@@ -20,7 +20,12 @@ extension CourseOverprint {
             }
         }
         func drawn(_ list: [CourseMark]) -> [CourseMark] {
-            list.contains { if case .color = $0 { return false }; if case .font = $0 { return false }; if case .width = $0 { return false }; return true } ? list : []
+            list.contains {
+                switch $0 {
+                case .color, .font, .width, .layout: return false
+                default: return true
+                }
+            } ? list : []
         }
         return (CourseOverprint(marks: drawn(lower), lineWidthM: lineWidthM, colorHex: colorHex),
                 CourseOverprint(marks: drawn(upper), lineWidthM: lineWidthM, colorHex: colorHex))

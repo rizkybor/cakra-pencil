@@ -1539,9 +1539,45 @@ final class CoursePlannerTests: XCTestCase {
         XCTAssertTrue(xml.contains("<Length>1000</Length>"))
         XCTAssertTrue(xml.contains("<Climb>25</Climb>"))
         XCTAssertTrue(xml.contains("<LegLength>400</LegLength>"))
-        XCTAssertTrue(xml.contains("<NumberOfCompetitors>40</NumberOfCompetitors>"))
-        // MapPosition 31: (300+100) m × 0.25 mm/m = 100 mm.
-        XCTAssertTrue(xml.contains("<MapPosition x=\"100\" y=\"25\" unit=\"mm\"/>"))
+        XCTAssertTrue(xml.contains("<Course numberOfCompetitors=\"40\">"), "IOF 3.0: numberOfCompetitors is an attribute")
+        XCTAssertFalse(xml.contains("<NumberOfCompetitors>"))
+        // MapPosition 31: x = (300+100) m × 0.25 mm/m = 100 mm; y down from the top edge = (1088 − 0) × 0.25 = 272 mm.
+        XCTAssertTrue(xml.contains("<MapPosition x=\"100\" y=\"272\" unit=\"mm\"/>"))
+        XCTAssertTrue(xml.contains("<MapPositionTopLeft x=\"0\" y=\"0\" unit=\"mm\"/>"))
+        XCTAssertTrue(xml.contains("<MapPositionBottomRight x=\"210\" y=\"297\" unit=\"mm\"/>"))
+    }
+
+    func testIOFXMLClassesInstructionsAndSchemaOrder() throws {
+        var (set, _, _) = sample()
+        set.courses[0].classes = "M21E, W21E"
+        set.courses[0].specialInstructions = [SpecialInstruction(kind: .tapedAway, afterControl: 1, lengthM: 120),
+                                              SpecialInstruction(kind: .mapFlip, afterControl: 0)]
+        set.courses[0].finishRoute = .funnel
+        set.courses[1].classes = "M45"
+        set.courses.append(Course(name: "Empty"))
+        var score = Course(name: "Score", kind: .score, controlIDs: set.courses[0].controlIDs)
+        score.classes = "Open"
+        set.courses.append(score)
+        let frame = MapFrame(origin: Point2D(x: -100, y: -100), widthM: 840, heightM: 1188)
+        let data = IOFXMLExporter.courseData(set, frame: frame, sheet: SheetSpec(scaleDenominator: 4000), zone: UTMZone(epsg: 32748)!)
+        let xml = String(decoding: data, as: UTF8.self)
+        XCTAssertNotNil(try? XMLDocument(data: data))
+        XCTAssertFalse(xml.contains("<Name>Empty</Name>"), "A Course needs ≥ 2 CourseControls")
+        XCTAssertTrue(xml.contains("<CourseControl type=\"Control\" specialInstruction=\"TapedRoute\" tapedRouteLength=\"120\">\n        <Control>32</Control>"),
+                      "Taped route after control 1 → on control 2")
+        XCTAssertTrue(xml.contains("<CourseControl type=\"Finish\" specialInstruction=\"FunnelTapedRoute\">"))
+        XCTAssertEqual(xml.components(separatedBy: "specialInstruction=").count - 1, 2, "Map flip has no IOF XML value")
+        for (cls, course) in [("M21E", "A"), ("W21E", "A"), ("M45", "B"), ("Open", "Score")] {
+            XCTAssertTrue(xml.contains("<ClassName>\(cls)</ClassName>\n      <CourseName>\(course)</CourseName>"), cls)
+        }
+        // Schema order inside RaceCourseData: Map, Control*, Course*, ClassCourseAssignment*.
+        let order = ["<Map>", "\n    <Control type", "\n    <Course", "<ClassCourseAssignment>"].map { xml.range(of: $0)!.lowerBound }
+        XCTAssertEqual(order, order.sorted())
+        XCTAssertLessThan(xml.range(of: "</Course>", options: .backwards)!.lowerBound, xml.range(of: "<ClassCourseAssignment>")!.lowerBound)
+        // Score course: no Length / LegLength.
+        let scoreCourse = String(xml[xml.range(of: "<Name>Score</Name>")!.lowerBound...]).components(separatedBy: "</Course>")[0]
+        XCTAssertFalse(scoreCourse.contains("<LegLength>"))
+        XCTAssertFalse(scoreCourse.contains("<Length>"))
     }
 
     func testPackageRoundTripAndPDFPages() throws {
@@ -1604,7 +1640,16 @@ extension CoursePlannerTests {
                                                 grid: NorthGrid(), overprint: CourseOverprint.make(set, course: course, sheet: sheet),
                                                 descriptions: DescriptionSheet(set, course: course), printLayout: layout, contourIntervalM: 2.5),
                                   to: dir.appendingPathComponent("contoh-lintasan.pdf"))
-        try IOFXMLExporter.courseData(set, frame: frame, sheet: sheet, zone: zone).write(to: dir.appendingPathComponent("contoh-lintasan_IOF3.xml"))
+        // XML sample also carries classes, special instructions and a score course (validate with the IOF 3.0 XSD).
+        var xmlSet = set
+        xmlSet.courses[0].classes = "M21E, W21E"
+        xmlSet.courses[0].specialInstructions = [SpecialInstruction(kind: .tapedAway, afterControl: 2, lengthM: 80),
+                                                 SpecialInstruction(kind: .crossingPoint, afterControl: 3)]
+        xmlSet.courses[0].finishRoute = .taped
+        var score = Course(name: "Score", kind: .score, controlIDs: course.controlIDs, competitors: 20)
+        score.classes = "Open"
+        xmlSet.courses.append(score)
+        try IOFXMLExporter.courseData(xmlSet, frame: frame, sheet: sheet, zone: zone).write(to: dir.appendingPathComponent("contoh-lintasan_IOF3.xml"))
     }
 }
 
@@ -1730,7 +1775,8 @@ extension CoursePlannerTests {
         let one = GeoPDFExporter.descriptionBlockSizeMM(d, layout: layout)
         layout.descriptionMaxRows = 2
         let two = GeoPDFExporter.descriptionBlockSizeMM(d, layout: layout)
-        XCTAssertEqual(two.w, Double(cols.count) * 48, accuracy: 1e-9, "Width = column count × 8 cells")
+        XCTAssertEqual(two.w, Double(cols.count) * (48 + 3) + Double(cols.count - 1) * 1, accuracy: 1e-9,
+                       "Width = columns × (8 cells + 1.5 mm white border each side) + 1 mm free gap between columns")
         XCTAssertLessThan(two.h, one.h)
 
         let sheet = SheetSpec(scaleDenominator: 4000)

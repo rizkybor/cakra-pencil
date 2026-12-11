@@ -223,6 +223,24 @@ public struct CoursePrintLayout: Codable, Hashable, Sendable {
     /// Description ink color: black (standard) or course purple like the controls.
     public var descriptionColor = DescriptionColor.black
 
+    /// Alignment of the heading texts on the description sheet (title, organizer, classes, course name). Default left.
+    public var titleAlignment = HeadingAlignment.left
+    public var organizerAlignment = HeadingAlignment.left
+    public var classesAlignment = HeadingAlignment.left
+    public var courseNameAlignment = HeadingAlignment.left
+
+    public enum HeadingAlignment: String, Codable, CaseIterable, Sendable {
+        case left, center, right
+
+        public var label: String {
+            switch self {
+            case .left: return "Left"
+            case .center: return "Center"
+            case .right: return "Right"
+            }
+        }
+    }
+
     public enum DescriptionColor: String, Codable, CaseIterable, Sendable {
         case black, purple
 
@@ -246,6 +264,10 @@ public struct CoursePrintLayout: Codable, Hashable, Sendable {
         descriptionOffsetMM = try c.decodeIfPresent(Point2D.self, forKey: .descriptionOffsetMM)
         descriptionSymbols = try c.decodeIfPresent(Bool.self, forKey: .descriptionSymbols) ?? true
         descriptionColor = try c.decodeIfPresent(DescriptionColor.self, forKey: .descriptionColor) ?? .black
+        titleAlignment = try c.decodeIfPresent(HeadingAlignment.self, forKey: .titleAlignment) ?? .left
+        organizerAlignment = try c.decodeIfPresent(HeadingAlignment.self, forKey: .organizerAlignment) ?? .left
+        classesAlignment = try c.decodeIfPresent(HeadingAlignment.self, forKey: .classesAlignment) ?? .left
+        courseNameAlignment = try c.decodeIfPresent(HeadingAlignment.self, forKey: .courseNameAlignment) ?? .left
     }
 
     public static let maxRowsRange = 3...40
