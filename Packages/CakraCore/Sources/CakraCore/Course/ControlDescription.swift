@@ -107,6 +107,15 @@ public struct ControlDescription: Codable, Hashable, Sendable {
         }
         return d
     }
+
+    /// Column C codes saved before OCCA followed the IOF 2024 numbering (Upper 0.2, Lower 0.3, Middle 0.4)
+    /// moved to 0.3 / 0.4 / 0.5.
+    public func migratedColumnC() -> ControlDescription {
+        var d = self
+        let map = ["0.2": "0.3", "0.3": "0.4", "0.4": "0.5"]
+        if let w = which, let n = map[w] { d.which = n }
+        return d
+    }
 }
 
 /// One IOF description symbol.
@@ -236,7 +245,7 @@ public enum IOFSymbols {
         s("0.1E", .c, "eastern", "Eastern"), s("0.1SE", .c, "south-eastern", "South-eastern"),
         s("0.1S", .c, "southern", "Southern"), s("0.1SW", .c, "south-western", "South-western"),
         s("0.1W", .c, "western", "Western"), s("0.1NW", .c, "north-western", "North-western"),
-        s("0.2", .c, "upper", "Upper"), s("0.3", .c, "lower", "Lower"), s("0.4", .c, "middle", "Middle"),
+        s("0.3", .c, "upper", "Upper"), s("0.4", .c, "lower", "Lower"), s("0.5", .c, "middle", "Middle"),
     ]
 
     // Column D: features.

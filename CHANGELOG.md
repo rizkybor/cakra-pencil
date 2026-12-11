@@ -53,6 +53,10 @@ New standards, indoor maps and cutting tools. Mac and iPad.
 - **Fixed:** printed control descriptions follow the IOF 2024 sample sheet: ink in DeviceCMYK (black 0/0/0/100 without rich black, purple 35/85/0/0), line weights relative to the box (thin 1/48, thick 1/20 of a box: 0.125 / 0.30 mm at 6 mm), thick lines between the heading rows and below the start, start triangle pointing right, codes in bold.
 - **Fixed:** a long event title on the control descriptions wraps onto more lines (the row grows) instead of being cut off with "..."; the organizer line is bold and, like the title, left-aligned. Same on screen.
 - **Fixed:** the course heading row of the control descriptions is split 3 | 3 | 2 boxes (course A–C, length D–F, climb G–H) as on the IOF sample sheet, so its thick lines line up with the C|D and F|G column lines; long course names shrink before they are cut off. Same on screen.
+- **Fixed:** the control description editor lists the columns in sheet order C, D, E, F, G, H (Which before Feature).
+- **Fixed:** the 5.22 Stairway control description pictogram is a staircase rising to the right with a flat tread at both ends, as in the IOF symbol.
+- **Improved:** control description pictograms (columns C–H) are the artwork of the IOF Control Descriptions 2024 specification, traced into vector outlines: same shapes and line weights as the official symbols, on screen and in every PDF. Directional symbols (0.1, 12.1–12.7, 12.12) are drawn to match, a little heavier (line 0.06 of a box).
+- **Fixed:** column C codes follow IOF 2024: Upper 0.3, Lower 0.4, Middle 0.5 (Middle is three vertical lines with a dot). Existing projects are converted when opened.
 - **New:** "Descriptions only PDF…" in the Descriptions tab: just the control descriptions at print size (the page is exactly the description block, with the box size, columns and white border from Print layout), for this course or all courses (one page each).
 - **New:** text alignment (left / center / right) for the event title, organizer, classes and course name on the control descriptions, in Print layout. Same on screen and in every PDF.
 - **Improved:** PDF text widths use the real Helvetica / Helvetica-Bold character widths, so centred and right-aligned text and line wrapping are exact.
@@ -93,6 +97,7 @@ New standards, indoor maps and cutting tools. Mac and iPad.
 
 - **Improved:** Sheets close with an X button on the left (New project, License, About, Export).
 - **Improved:** The Appearance button switches mode on each click: Light → Dark → System → Light (no menu).
+- **New:** About OCCA shows what's new in this version (summary, number of new / improved / fixed items, highlights per area) and **All release notes** with every version, read from this changelog bundled in the app. The specification credits name the IOF Control Descriptions 2024.
 - **Improved:** Mac: the compass only appears while the map is rotated (click = north up); following the heading works on iPad only.
 
 ### License
