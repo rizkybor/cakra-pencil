@@ -278,10 +278,9 @@ public struct CourseOverprint: Hashable, Sendable {
             }
         }
 
-        // Extra objects (text, shapes, images): images at the bottom so the course lines stay visible on top.
+        // Extra objects (text, shapes, images) on top of the course, in the user's layer order (first = bottom), so
+        // e.g. a logo can sit on a solid panel. IOF course symbols keep their own lower / upper purple level.
         let extra = set.items(for: course).flatMap { $0.marks(sheet: sheet) }
-        let images = extra.filter { if case .image = $0 { return true } else { return false } }
-        let others = extra.filter { if case .image = $0 { return false } else { return true } }
-        return CourseOverprint(marks: images + marks + [.level(nil)] + others, lineWidthM: m(st.lineWidthMM), colorHex: st.colorHex)
+        return CourseOverprint(marks: marks + [.level(nil)] + extra, lineWidthM: m(st.lineWidthMM), colorHex: st.colorHex)
     }
 }
