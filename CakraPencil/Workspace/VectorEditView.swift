@@ -848,7 +848,7 @@ final class VectorEditView: UIView {
             } else {
                 delta = (delta * 10).rounded() / 10
             }
-            for o in originals { model.updateFeatureLive(o.rotated(by: delta, around: pivotUTM)) }
+            model.updateFeaturesLive(originals.map { $0.rotated(by: delta, around: pivotUTM) })
             showScaleLabel("\(Fmt.number(Feature.normalizedDegrees(delta), decimals: 1))°", near: pt)
             moved = true
         case let .rotate(pivot, startAngle, base, edges, references):
@@ -1425,6 +1425,8 @@ final class VectorEditView: UIView {
             return
         }
         if model.isMultiSelection || (model.tool == .select && !model.cutMode) {
+            scaleBoxMemo = .some(computeScaleBox())
+            defer { scaleBoxMemo = nil }
             // Move Tool / multi-select: highlight selected objects, without points/handles. A whole group selected
             // in the Move Tool shows only its box, like one object.
             let all = UIBezierPath()
@@ -1511,6 +1513,15 @@ final class VectorEditView: UIView {
     /// Screen box of the selected object (Move Tool, one unlocked object): the drawn outline without curve handles;
     /// for point symbols the symbol circle.
     private func scaleBox() -> CGRect? {
+        if let memo = scaleBoxMemo { return memo }
+        return computeScaleBox()
+    }
+
+    /// The scale box while one redraw runs: it is asked for several times (handles, rotation stem), and with many
+    /// selected objects each computation walks all their outlines.
+    private var scaleBoxMemo: CGRect??
+
+    private func computeScaleBox() -> CGRect? {
         guard let model, model.tool == .select, !model.cutMode else { return nil }
         if model.isMultiSelection {
             // Several objects (a group or a multi-selection): one box around all unlocked ones.
@@ -1647,15 +1658,15 @@ final class VectorEditView: UIView {
             return toUTM(CGPoint(x: a.x + (s.x - a.x) * sx, y: a.y + (s.y - a.y) * sy)) ?? p
         }
         let range = WorkspaceModel.sizeFactorRange
-        for o in originals {
+        model.updateFeaturesLive(originals.map { o in
             var f = o.mapped(map)
             if o.kind == .point, abs(sx - sy) < 1e-9 {
                 let k = min(max(o.effectiveSizeFactor * sx, range.lowerBound), range.upperBound)
                 f.sizeFactor = abs(k - 1) < 0.001 ? nil : (k * 100).rounded() / 100
                 f.widthMM = (f.pointElements ?? []).diameterMM * f.effectiveSizeFactor
             }
-            model.updateFeatureLive(f)
-        }
+            return f
+        })
         let mpp = metersPerPoint
         let w = Double(box.width - 12) * sx * mpp, h = Double(box.height - 12) * sy * mpp
         let pct = abs(sx - sy) < 0.0001 ? "\(Int((sx * 100).rounded()))%" : "\(Int((sx * 100).rounded()))% × \(Int((sy * 100).rounded()))%"

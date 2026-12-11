@@ -209,6 +209,22 @@ final class FeatureOverlay: NSObject, MKOverlay {
         }
     }
 
+    /// Updates several objects at once (dragging a group): one paint-order pass for all of them; returns the rect that
+    /// needs redrawing.
+    func updateMany(_ list: [Feature]) -> MKMapRect? {
+        guard let (zone, sheet, areaOpacity) = cacheKey, !list.isEmpty else { return nil }
+        var dirty: MKMapRect?
+        func add(_ r: MKMapRect?) { if let r { dirty = dirty.map { $0.union(r) } ?? r } }
+        for f in list {
+            add(cache[f.id]?.item?.bounds)
+            let item = Self.item(for: f, zone: zone, sheet: sheet, areaOpacity: areaOpacity)
+            cache[f.id] = (f, item)
+            add(item?.bounds)
+        }
+        publish()
+        return dirty
+    }
+
     private func publish() {
         let entries = order.compactMap { cache[$0] }
         let items = ColorHierarchy.paintOrder(entries.map(\.feature)).compactMap { paint in
