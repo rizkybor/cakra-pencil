@@ -11,7 +11,7 @@ extension WorkspaceModel {
 
     /// Overprint shown on the map: the selected course, or all controls.
     var currentOverprint: CourseOverprint {
-        CourseOverprint.make(courseSet, course: selectedCourse, sheet: project.sheet)
+        CourseOverprint.make(courseSet, course: selectedCourse, sheet: project.sheet, showUnused: true)
     }
 
     /// Control hit-test radius (ground m) = control circle radius (including the user-chosen size).
@@ -101,6 +101,7 @@ extension WorkspaceModel {
     /// Select a tool in the Course rail: navigate, or place start/control/finish.
     func useCourseTool(_ kind: ControlKind?) {
         courseEditMode = .place
+        courseInsertIndex = nil
         courseItemTool = nil
         if let kind {
             controlPlacement = kind
@@ -113,6 +114,7 @@ extension WorkspaceModel {
     /// Course Move Tool: select and move controls and course objects without placing new ones.
     func useCourseMoveTool() {
         courseItemTool = nil
+        courseInsertIndex = nil
         courseEditMode = .move
         tool = .control
     }
@@ -273,6 +275,16 @@ extension WorkspaceModel {
         notice = "Course \(course.name) uses the controls of \(source.name). Tap controls to add; remove the ones it skips."
     }
 
+    /// Replace the controls of course `id` with those of `source` (start, controls, finish). One undo step.
+    func useControls(of source: UUID, in id: UUID) {
+        guard let from = courseSet.course(source), id != source else { return }
+        updateCourse(id) { $0.controlIDs = from.controlIDs; $0.legGaps = nil; $0.specialInstructions = nil }
+        selectedCourseID = id
+        if let name = courseSet.course(id)?.name {
+            notice = "Course \(name) now uses the controls of \(from.name). Remove the ones it skips or reorder them."
+        }
+    }
+
     private func nextCourseName() -> String {
         let used = Set(courseSet.courses.map(\.name))
         for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" where !used.contains(String(letter)) { return String(letter) }
@@ -327,7 +339,11 @@ extension WorkspaceModel {
             set.controls.append(c)
             if let cid = selectedCourseID, let i = set.courses.firstIndex(where: { $0.id == cid }) {
                 let lookup = set
-                Self.insert(c, into: &set.courses[i]) { lookup.control($0)?.kind }
+                if kind == .control, let at = courseInsertIndex {
+                    courseInsertIndex = Self.insert(c.id, into: &set.courses[i], at: at) { lookup.control($0)?.kind }
+                } else {
+                    Self.insert(c, into: &set.courses[i]) { lookup.control($0)?.kind }
+                }
             }
         }
         selectedControlID = c.id
@@ -344,8 +360,46 @@ extension WorkspaceModel {
         editCourses { set in
             guard let i = set.courses.firstIndex(where: { $0.id == course.id }) else { return }
             let lookup = set
-            Self.insert(c, into: &set.courses[i]) { lookup.control($0)?.kind }
+            if c.kind == .control, let at = courseInsertIndex {
+                courseInsertIndex = Self.insert(c.id, into: &set.courses[i], at: at) { lookup.control($0)?.kind }
+            } else {
+                Self.insert(c, into: &set.courses[i]) { lookup.control($0)?.kind }
+            }
         }
+    }
+
+    /// Insert control `id` at position `at` (kept after the start and before the finish); returns the next position.
+    @discardableResult
+    static func insert(_ id: UUID, into course: inout Course, at: Int, kinds: (UUID) -> ControlKind?) -> Int {
+        var ids = course.controlIDs
+        let low = ids.first.flatMap(kinds) == .start ? 1 : 0
+        let high = ids.last.flatMap(kinds) == .finish ? ids.count - 1 : ids.count
+        let i = min(max(at, low), max(high, low))
+        ids.insert(id, at: i)
+        course.controlIDs = ids
+        return i + 1
+    }
+
+    /// Next tapped control goes right after row `index` of the open course (Control tool, place mode).
+    func beginInsert(after index: Int) {
+        guard let course = selectedCourse else { return }
+        courseInsertIndex = index + 1
+        courseItemTool = nil
+        courseEditMode = .place
+        controlPlacement = .control
+        tool = .control
+        let list = courseSet.controls(of: course)
+        let after = list.indices.contains(index) ? list[index].label(in: courseSet) : "the start"
+        notice = "Tap a grey control or the map: it is added after \(after). Taps continue in order."
+    }
+
+    /// Remove several rows from the open course (the controls stay on the map). One undo step.
+    func removeFromSelectedCourse(at indices: IndexSet) {
+        guard let cid = selectedCourseID, !indices.isEmpty else { return }
+        updateCourse(cid) { course in
+            course.controlIDs = course.controlIDs.enumerated().filter { !indices.contains($0.offset) }.map(\.element)
+        }
+        courseInsertIndex = nil
     }
 
     /// Start at the beginning (replaces the old start), finish at the end (replaces the old finish), controls before the finish.
@@ -368,6 +422,7 @@ extension WorkspaceModel {
     func removeFromSelectedCourse(at index: Int) {
         guard let cid = selectedCourseID else { return }
         updateCourse(cid) { if $0.controlIDs.indices.contains(index) { $0.controlIDs.remove(at: index) } }
+        courseInsertIndex = nil
     }
 
     /// Delete a control from the map and all courses.
@@ -381,6 +436,7 @@ extension WorkspaceModel {
     func moveSelectedCourseControls(from source: IndexSet, to destination: Int) {
         guard let cid = selectedCourseID else { return }
         updateCourse(cid) { $0.controlIDs.move(fromOffsets: source, toOffset: destination) }
+        courseInsertIndex = nil
     }
 
     func updateControl(_ id: UUID, _ change: (inout ControlPoint) -> Void) {
@@ -414,7 +470,7 @@ extension WorkspaceModel {
 
     /// Zoom to all controls of the selected course.
     func zoomToCourse() {
-        guard let b = currentOverprint.bounds else { return }
+        guard let b = CourseOverprint.make(courseSet, course: selectedCourse, sheet: project.sheet).bounds else { return }
         mapCommand = MapCommand(kind: .zoomToExtent(b))
     }
 }

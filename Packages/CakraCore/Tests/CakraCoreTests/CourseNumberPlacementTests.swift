@@ -35,4 +35,24 @@ final class CourseNumberPlacementTests: XCTestCase {
             XCTAssertEqual(d1, dAll, accuracy: 0.2)
         }
     }
+
+    func testUnusedControlsShowInGreyOnlyWhenAsked() {
+        let start = ControlPoint(kind: .start, position: Point2D(x: 0, y: 0))
+        let a = ControlPoint(kind: .control, code: 31, position: Point2D(x: 200, y: 0))
+        let b = ControlPoint(kind: .control, code: 32, position: Point2D(x: 200, y: 200))
+        let finish = ControlPoint(kind: .finish, position: Point2D(x: 0, y: 200))
+        var set = CourseSet(controls: [start, a, b, finish])
+        let empty = Course(name: "U18", controlIDs: [])
+        set.courses = [empty]
+        let sheet = SheetSpec(scaleDenominator: 10000)
+
+        let plain = CourseOverprint.make(set, course: empty, sheet: sheet)
+        XCTAssertFalse(plain.marks.contains { if case .text = $0 { return true } else { return false } })
+
+        let editor = CourseOverprint.make(set, course: empty, sheet: sheet, showUnused: true)
+        XCTAssertTrue(editor.marks.contains(.color(CourseOverprint.unusedColorHex)))
+        let texts = editor.marks.compactMap { m -> String? in if case let .text(t, _, _) = m { return t } else { return nil } }
+        XCTAssertEqual(Set(texts), ["31", "32"])
+        XCTAssertEqual(editor.marks.last { if case .color = $0 { return true } else { return false } }, .color(nil))
+    }
 }
