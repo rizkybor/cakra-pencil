@@ -493,15 +493,7 @@ struct CoursePlannerPanel: View {
                             courseCard(c)
                         }
                         Divider().overlay(CP.line)
-                        Button { model.addCourse() } label: {
-                            Label("New course", systemImage: "plus.circle.fill")
-                                .font(.system(size: CP.fs(15), weight: .semibold))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 10)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Color(hexString: "#A626FF"))
+                        newCourseRow
                         Divider().overlay(CP.line)
                         Button { if LicenseManager.shared.require(.importMaps) { model.showsCourseImporter = true } } label: {
                             Label("Import Course…", systemImage: "square.and.arrow.down")
@@ -523,6 +515,34 @@ struct CoursePlannerPanel: View {
                 }
             }
             .padding(CP.Space.l)
+        }
+    }
+
+    private var newCourseLabel: some View {
+        Label("New course", systemImage: "plus.circle.fill")
+            .font(.system(size: CP.fs(15), weight: .semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+            .foregroundStyle(Color(hexString: "#A626FF"))
+    }
+
+    /// With existing courses: start empty (shared start and finish) or from another course's controls,
+    /// so courses that only differ in a few controls keep the same circles, numbers, start and finish.
+    @ViewBuilder private var newCourseRow: some View {
+        if set.courses.isEmpty {
+            Button { model.addCourse() } label: { newCourseLabel }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("newCourseRow")
+        } else {
+            SolidMenu(items: [.action("Empty course (shared start & finish)", icon: "plus") { model.addCourse() }, .divider]
+                      + set.courses.map { c in
+                          .action("Same controls as \(c.name)", icon: "plus.square.on.square") { model.addCourse(copying: c.id) }
+                      }, width: 300) {
+                newCourseLabel
+            }
+            .accessibilityIdentifier("newCourseRow")
+            .help("New course: empty, or starting from the controls of an existing course")
         }
     }
 

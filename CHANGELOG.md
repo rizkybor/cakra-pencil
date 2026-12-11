@@ -49,6 +49,8 @@ New standards, indoor maps and cutting tools. Mac and iPad.
 
 ### Course planning
 
+- **Fixed:** a control used by several courses keeps its number in the same spot on every course (and in "All controls"): the number placement looks at the legs of all courses, not only the open one.
+- **New:** New course → "Same controls as …": a new course starts from another course's start, controls and finish, so courses that differ in a few controls only need those added or removed.
 - **New:** IOF Control Descriptions 2024: new and changed symbols (column G directions, Bend in column F, Canopy, Out of bounds area, Railway), classes per course, special instructions and finish routes. Older courses are converted when opened.
 - **New:** Indoor control description symbols (pillar, toilet, shower, sink, table, cupboard, couch).
 - **Improved:** Dashed distance rows in the description sheet are symmetric around the label.

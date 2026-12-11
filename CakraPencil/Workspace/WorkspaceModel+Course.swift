@@ -258,6 +258,21 @@ extension WorkspaceModel {
         tool = .control
     }
 
+    /// New course with the same start, controls and finish as `id` (same circles and numbers on the map),
+    /// so only the controls that differ need adding or removing.
+    func addCourse(copying id: UUID) {
+        guard LicenseManager.shared.require(.unlimitedCourses, when: courseSet.courses.count >= FreeLimits.courses) else { return }
+        guard let source = courseSet.course(id) else { return addCourse() }
+        var course = Course(name: nextCourseName(), kind: source.kind, controlIDs: source.controlIDs)
+        course.startDistanceM = source.startDistanceM
+        course.finishRoute = source.finishRoute
+        editCourses { $0.courses.append(course) }
+        selectedCourseID = course.id
+        controlPlacement = .control
+        tool = .control
+        notice = "Course \(course.name) uses the controls of \(source.name). Tap controls to add; remove the ones it skips."
+    }
+
     private func nextCourseName() -> String {
         let used = Set(courseSet.courses.map(\.name))
         for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" where !used.contains(String(letter)) { return String(letter) }
