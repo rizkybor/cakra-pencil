@@ -172,6 +172,8 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
     public var outline: [Point2D] {
         switch kind {
         case .rectangle:
+            // ≥ 3 points: reshaped with the Node Tool into a polygon.
+            if points.count >= 3 { return points }
             guard points.count >= 2 else { return [] }
             let a = points[0], b = points[1]
             return [a, Point2D(x: b.x, y: a.y), b, Point2D(x: a.x, y: b.y)]
@@ -187,12 +189,79 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
         case .line, .markedRoute, .outOfBoundsBoundary, .outOfBoundsRoute:
             return points
         case .outOfBoundsArea:
+            if points.count >= 3 { return points }
             guard points.count >= 2 else { return [] }
             let a = points[0], b = points[1]
             return [a, Point2D(x: b.x, y: a.y), b, Point2D(x: a.x, y: b.y)]
         default:
             return []
         }
+    }
+
+    // MARK: Node Tool
+
+    /// Points the Node Tool shows and drags: line vertices, polygon corners (a rectangle / 709 area shows its 4
+    /// corners), the two corners of an ellipse. Empty for text, images and point symbols.
+    public var nodes: [Point2D] {
+        switch kind {
+        case .line, .markedRoute, .outOfBoundsBoundary, .outOfBoundsRoute, .rectangle, .outOfBoundsArea: return outline
+        case .ellipse: return points.count >= 2 ? Array(points.prefix(2)) : []
+        default: return []
+        }
+    }
+
+    /// Nodes form a closed ring (polygon) rather than an open line.
+    public var nodesClosed: Bool { kind == .rectangle || kind == .outOfBoundsArea }
+
+    /// Nodes can be added and removed (lines and polygons; an ellipse only has its two corners).
+    public var canAddNodes: Bool { !nodes.isEmpty && kind != .ellipse }
+
+    /// Minimum number of nodes (line 2, polygon 3).
+    public var minNodes: Int { nodesClosed ? 3 : 2 }
+
+    /// Node `i` moved to `p`; a rectangle or 709 area becomes a polygon of its corners first.
+    public func movingNode(_ i: Int, to p: Point2D) -> CourseItem {
+        var c = self
+        c.points = nodes
+        guard c.points.indices.contains(i) else { return self }
+        c.points[i] = p
+        return c
+    }
+
+    /// New node at `p` after node `i` (on the segment i → i + 1).
+    public func insertingNode(after i: Int, at p: Point2D) -> CourseItem {
+        guard canAddNodes else { return self }
+        var c = self
+        c.points = nodes
+        c.points.insert(p, at: min(max(i + 1, 0), c.points.count))
+        return c
+    }
+
+    /// Node `i` removed (kept at the minimum: line 2, polygon 3 nodes).
+    public func removingNode(_ i: Int) -> CourseItem {
+        let n = nodes
+        guard canAddNodes, n.count > minNodes, n.indices.contains(i) else { return self }
+        var c = self
+        c.points = n
+        c.points.remove(at: i)
+        return c
+    }
+
+    /// Segment of the node path nearest `p`: index of its first node, distance, and the nearest point on it.
+    public func nearestSegment(to p: Point2D) -> (index: Int, distance: Double, point: Point2D)? {
+        let n = nodes
+        guard n.count >= 2 else { return nil }
+        var best: (Int, Double, Point2D)?
+        for i in 0..<(nodesClosed ? n.count : n.count - 1) {
+            let a = n[i], b = n[(i + 1) % n.count]
+            let dx = b.x - a.x, dy = b.y - a.y
+            let len2 = dx * dx + dy * dy
+            let t = len2 > 0 ? min(max(((p.x - a.x) * dx + (p.y - a.y) * dy) / len2, 0), 1) : 0
+            let q = Point2D(x: a.x + dx * t, y: a.y + dy * t)
+            let d = p.distance(to: q)
+            if best == nil || d < best!.1 { best = (i, d, q) }
+        }
+        return best.map { (index: $0.0, distance: $0.1, point: $0.2) }
     }
 
     public func bounds(sheet: SheetSpec) -> Rect2D? {

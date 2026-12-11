@@ -263,6 +263,11 @@ private struct CourseToolRail: View {
                 .keyboardShortcut("v", modifiers: [])
                 .accessibilityLabel("Move Tool")
                 .help("Move Tool: select and move controls and course objects (V)")
+            Button { model.useCourseNodeTool() } label: { Image(systemName: "point.3.filled.connected.trianglepath.dotted") }
+                .buttonStyle(ToolButtonStyle(isActive: model.tool == .control && model.courseEditMode == .nodes))
+                .keyboardShortcut("a", modifiers: [])
+                .accessibilityLabel("Node Tool")
+                .help("Node Tool: reshape lines, rectangles, areas and ellipses: drag a point, tap the outline to add one, double-tap a point to remove it (A)")
             divider
             place(.start, key: "s")
             place(.control, key: "k")
@@ -383,6 +388,13 @@ private struct CourseStatusBar: View {
         guard model.tool == .control else { return "Navigate: pan, pinch, rotate the map" }
         switch model.courseEditMode {
         case .move: return "Move Tool: tap a control or object to select it · drag = move · nothing new is placed"
+        case .nodes:
+            guard let item = model.selectedCourseItem, !item.nodes.isEmpty else {
+                return "Node Tool: tap a line, rectangle, area or ellipse to show its points"
+            }
+            return item.canAddNodes
+                ? "Node Tool (\(item.displayName)): drag a point · tap the outline = new point · double-tap a point = remove it"
+                : "Node Tool (\(item.displayName)): drag a corner to resize"
         case .legGap:
             let name = model.selectedCourse.map { "course \($0.name)" } ?? "a course"
             return "Cut leg (\(name)): drag along a leg to cut that part · tap = short gap · tap a gap to close it"
@@ -2054,6 +2066,51 @@ private struct DescriptionPositionEditor: View {
     let sheet: DescriptionSheet
     let layout: CoursePrintLayout
     @State private var drag: CGSize = .zero
+    /// The course map as printed (without the description box), so the box can be placed clear of map detail.
+    @State private var mapImage: UIImage?
+
+    /// Changes when the printed map would change (map objects, controls, courses, objects), not when the box moves.
+    private var renderKey: Int {
+        var h = Hasher()
+        h.combine(model.selectedCourseID)
+        h.combine(model.courseSet.controls)
+        h.combine(model.courseSet.courses)
+        h.combine(model.courseSet.items)
+        h.combine(model.courseSet.appearance)
+        h.combine(model.features.count)
+        h.combine(model.project.sheet.scaleDenominator)
+        return h.finalize()
+    }
+
+    private func renderMap(widthPx: CGFloat) async {
+        guard var req = model.coursePDFRequest(for: model.selectedCourse) else { mapImage = nil; return }
+        req.descriptions = nil
+        req.watermark = nil
+        let sheet = model.project.sheet
+        let data = await Task.detached(priority: .utility) { GeoPDFExporter.document(req) }.value
+        guard !Task.isCancelled else { return }
+        mapImage = Self.mapArea(of: data, sheet: sheet, widthPx: widthPx)
+    }
+
+    /// Page 1 of the course PDF, cropped to the map area (the thumbnail's coordinate space).
+    static func mapArea(of data: Data, sheet: SheetSpec, widthPx: CGFloat) -> UIImage? {
+        guard let page = PDFDocument(data: data)?.page(at: 0) else { return nil }
+        let box = GeoPDFExporter.layout(sheet).map
+        let mapW = box.x1 - box.x0, mapH = box.y1 - box.y0
+        guard mapW > 0, mapH > 0 else { return nil }
+        let scale = widthPx / mapW
+        let size = CGSize(width: widthPx, height: mapH * scale)
+        let media = page.bounds(for: .mediaBox)
+        return UIGraphicsImageRenderer(size: size).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            let cg = ctx.cgContext
+            cg.translateBy(x: 0, y: size.height)
+            cg.scaleBy(x: scale, y: -scale)
+            cg.translateBy(x: -box.x0 - media.minX, y: -box.y0 - media.minY)
+            page.draw(with: .mediaBox, to: cg)
+        }
+    }
 
     var body: some View {
         let spec = model.project.sheet
@@ -2073,8 +2130,17 @@ private struct DescriptionPositionEditor: View {
                     .accessibilityIdentifier("descriptionPosition")
             }
             ZStack(alignment: .topLeading) {
-                Rectangle().fill(Color.white).overlay(Rectangle().strokeBorder(CP.line))
+                Rectangle().fill(Color.white)
+                if let mapImage {
+                    Image(uiImage: mapImage).resizable().frame(width: width, height: height)
+                        .accessibilityHidden(true)
+                } else {
+                    ProgressView().frame(width: width, height: height)
+                }
+                Rectangle().strokeBorder(CP.line).frame(width: width, height: height)
                 ZStack {
+                    // White like the printed descriptions, see-through so the map under it stays visible while placing.
+                    Rectangle().fill(Color.white.opacity(0.55))
                     Rectangle().fill(Color(hexString: "#A626FF").opacity(0.18))
                     Rectangle().strokeBorder(Color(hexString: "#A626FF"), lineWidth: 1.5)
                     HStack(spacing: 0) {
@@ -2098,6 +2164,7 @@ private struct DescriptionPositionEditor: View {
             }
             .frame(width: width, height: height)
             .clipped()
+            .task(id: renderKey) { await renderMap(widthPx: width * 3) }
             HStack(spacing: CP.Space.xs) {
                 ForEach(CoursePrintLayout.Corner.allCases, id: \.self) { c in
                     Button(c.label) {
@@ -2107,7 +2174,7 @@ private struct DescriptionPositionEditor: View {
                     .buttonStyle(PastelButtonStyle(tone: layout.descriptionOffsetMM == nil && layout.descriptionCorner == c ? CP.lavender : CP.sand))
                 }
             }
-            Text("Drag the purple box to place it freely, or pick a corner. The thumbnail is proportional to the map area.")
+            Text("Drag the purple box to place it freely, or pick a corner. The thumbnail shows the printed map area of this course.")
                 .font(.system(size: CP.fs(11))).foregroundStyle(CP.inkMuted)
         }
     }
