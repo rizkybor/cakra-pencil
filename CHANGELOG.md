@@ -50,6 +50,8 @@ New standards, indoor maps and cutting tools. Mac and iPad.
 ### Course planning
 
 - **Fixed:** a control used by several courses keeps its number in the same spot on every course (and in "All controls"): the number placement looks at the legs of all courses, not only the open one.
+- **New:** control order list: pick several controls (○) and remove them from the course at once; ⊕ on a row adds the next tapped control (grey or new) right after it, and further taps continue in order; ↑ ↓ and ⊖ are always shown (no Reorder button).
+- **New:** controls a course doesn't use stay on the map in grey with their code while planning (not exported or printed), so tapping one adds it to the open course. Course menu → "Use controls of …" fills an existing course from another one.
 - **New:** New course → "Same controls as …": a new course starts from another course's start, controls and finish, so courses that differ in a few controls only need those added or removed.
 - **New:** IOF Control Descriptions 2024: new and changed symbols (column G directions, Bend in column F, Canopy, Out of bounds area, Railway), classes per course, special instructions and finish routes. Older courses are converted when opened.
 - **New:** Indoor control description symbols (pillar, toilet, shower, sink, table, cupboard, couch).

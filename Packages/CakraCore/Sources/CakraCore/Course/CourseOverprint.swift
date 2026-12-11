@@ -89,6 +89,9 @@ public struct CourseOverprint: Hashable, Sendable {
 
     public var isEmpty: Bool { marks.isEmpty }
 
+    /// Grey of the controls a course doesn't use (editor only).
+    public static let unusedColorHex = "#9A9A9A"
+
     /// Gap between a course line and the control circles (paper mm, at the standard 0.35 mm line).
     public static let legGapMM = 0.3
 
@@ -109,7 +112,10 @@ public struct CourseOverprint: Hashable, Sendable {
     }
 
     /// Overprint of one course; `course == nil` = all controls (label = code, no legs), like "All controls".
-    public static func make(_ set: CourseSet, course: Course?, sheet: SheetSpec, style: CourseStyle? = nil) -> CourseOverprint {
+    /// `showUnused`: also draw the controls the course doesn't use, in grey with their code (editor only, so they
+    /// can be tapped into the course; never exported or printed).
+    public static func make(_ set: CourseSet, course: Course?, sheet: SheetSpec, style: CourseStyle? = nil,
+                            showUnused: Bool = false) -> CourseOverprint {
         var st = style ?? .standard(sheet: sheet)
         // User-chosen sizes (global) on top of the IOF standard; per control multiplied again by `sizeFactor`.
         let look = set.effectiveAppearance
@@ -228,8 +234,7 @@ public struct CourseOverprint: Hashable, Sendable {
         let h = m(st.numberHeightMM * CourseStyle.digitHeightPerFontSize)
         // 704: lower purple in ISOM 2017-2, upper purple in ISSprOM 2019-2 (and ISInOM).
         marks.append(.level(sheet.mapStandard == .isom ? .lower : .upper))
-        for c in set.controls where labels[c.id] != nil {
-            let text = labels[c.id]!
+        func numberCenter(_ c: ControlPoint, _ text: String) -> Point2D {
             let used = numberDirections[c.id] ?? []
             let candidates = (0..<8).map { Double.pi / 4 - Double($0) * .pi / 4 }
             func clearance(_ a: Double) -> Double {
@@ -239,7 +244,38 @@ public struct CourseOverprint: Hashable, Sendable {
             // Text width ≈ 0.6 × height per digit; offset so it does not touch the circle.
             let halfW = Double(text.count) * h * 0.3
             let reach = trim(c) + h * 0.25 + max(abs(cos(best)) * halfW, abs(sin(best)) * h / 2)
-            marks.append(.text(text, center: Point2D(x: c.position.x + reach * cos(best), y: c.position.y + reach * sin(best)), heightM: h))
+            return Point2D(x: c.position.x + reach * cos(best), y: c.position.y + reach * sin(best))
+        }
+        for c in set.controls where labels[c.id] != nil {
+            let text = labels[c.id]!
+            marks.append(.text(text, center: numberCenter(c, text), heightM: h))
+        }
+
+        if showUnused, course != nil {
+            let inCourse = Set(list.map(\.id))
+            let unused = set.controls.filter { !inCourse.contains($0.id) }
+            if !unused.isEmpty {
+                marks.append(.color(Self.unusedColorHex))
+                for c in unused {
+                    let p = c.position, k = c.effectiveSize
+                    switch c.kind {
+                    case .control:
+                        marks.append(.circle(center: p, radiusM: m(st.controlDiameterMM / 2 * k)))
+                        let text = c.code.map(String.init) ?? "?"
+                        marks.append(.text(text, center: numberCenter(c, text), heightM: h))
+                    case .finish:
+                        marks.append(.circle(center: p, radiusM: m(st.finishInnerMM / 2 * k)))
+                        marks.append(.circle(center: p, radiusM: m(st.finishOuterMM / 2 * k)))
+                    case .start:
+                        let r = m(st.startSideMM / sqrt(3) * k)
+                        marks.append(.polyline((0..<3).map { i in
+                            let a = Double.pi / 2 + Double(i) * 2 * .pi / 3
+                            return Point2D(x: p.x + r * cos(a), y: p.y + r * sin(a))
+                        }, closed: true))
+                    }
+                }
+                marks.append(.color(nil))
+            }
         }
 
         // Extra objects (text, shapes, images): images at the bottom so the course lines stay visible on top.

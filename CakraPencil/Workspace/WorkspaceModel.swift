@@ -290,7 +290,7 @@ final class WorkspaceModel: ObservableObject {
     /// Called while a control is dragged; the map overlay redraws without going through SwiftUI.
     var onLiveCourseChange: (() -> Void)?
     /// Course shown + edited; nil = "All controls".
-    @Published var selectedCourseID: UUID?
+    @Published var selectedCourseID: UUID? { didSet { if oldValue != selectedCourseID { courseInsertIndex = nil } } }
     @Published var selectedControlID: UUID?
     /// Kind of point placed by the Control tool.
     @Published var controlPlacement: ControlKind = .control
@@ -305,6 +305,9 @@ final class WorkspaceModel: ObservableObject {
     /// Course page, Control tool: place controls/objects, only move them, or cut gaps into legs.
     @Published var courseEditMode: CourseEditMode = .place
     @Published var selectedCourseItemID: UUID?
+    /// Course page: position in the open course where the next tapped control is inserted ("Add after" in the
+    /// control order); nil = before the finish. Moves on after each insert so taps follow in sequence.
+    @Published var courseInsertIndex: Int?
     /// Course object images already read (file name → image), for the map overlay.
     var courseImageCache: [String: CGImage] = [:]
 
