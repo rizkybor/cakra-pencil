@@ -175,6 +175,8 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var featuresVersion = 0
     /// Called on every object change during a drag; the map overlay updates only that object.
     var onLiveFeatureChange: ((Feature) -> Void)?
+    /// Same for several objects changed together (group drag): one overlay update.
+    var onLiveFeaturesChange: (([Feature]) -> Void)?
     @Published var selectedFeatureID: UUID?
     /// Active point of the selected object (Node Tool). Setting it to a point outside `selectedNodeIndices`
     /// makes it the only selected point; nil clears the point selection.
@@ -735,6 +737,23 @@ final class WorkspaceModel: ObservableObject {
         guard !isReadOnly, let i = features.firstIndex(where: { $0.id == f.id }), features[i] != f else { return }
         features[i] = f
         onLiveFeatureChange?(f)
+    }
+
+    /// Several objects during one drag (a group or multi-selection): one map update for all of them instead of one per
+    /// object (each update re-sorts the whole map's paint order).
+    func updateFeaturesLive(_ list: [Feature]) {
+        guard !isReadOnly, !list.isEmpty else { return }
+        if list.count == 1 { updateFeatureLive(list[0]); return }
+        var index: [UUID: Int] = [:]
+        for (i, f) in features.enumerated() { index[f.id] = i }
+        var changed: [Feature] = []
+        for f in list {
+            guard let i = index[f.id], features[i] != f else { continue }
+            features[i] = f
+            changed.append(f)
+        }
+        guard !changed.isEmpty else { return }
+        if let many = onLiveFeaturesChange { many(changed) } else { changed.forEach { onLiveFeatureChange?($0) } }
     }
 
     /// Replace the object list without recording undo (merging at the end of a gesture; `commitFeatureEdit` records it).

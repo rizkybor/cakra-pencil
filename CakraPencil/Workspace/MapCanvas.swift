@@ -248,6 +248,11 @@ struct MapCanvas: UIViewRepresentable {
                 if let dirty = self.featureOverlay.updateOne(self.model.layered([f])[0]) { self.redraw(self.featureRenderer, dirty) }
                 self.vectorView.redraw()
             }
+            model.onLiveFeaturesChange = { [weak self] list in
+                guard let self else { return }
+                if let dirty = self.featureOverlay.updateMany(self.model.layered(list)) { self.redraw(self.featureRenderer, dirty) }
+                self.vectorView.redraw()
+            }
             // Control drag: redraw the overprint only.
             model.onLiveCourseChange = { [weak self] in
                 guard let self else { return }
