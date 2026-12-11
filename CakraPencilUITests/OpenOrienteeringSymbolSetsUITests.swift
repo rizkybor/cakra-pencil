@@ -105,4 +105,23 @@ final class OpenOrienteeringSymbolSetsUITests: XCTestCase {
         XCTAssertTrue(text.waitForExistence(timeout: 5))
         XCTAssertTrue(text.label.contains("GNU GENERAL PUBLIC LICENSE"), "Full GPL-3.0 text")
     }
+
+    /// About: what's new in this version (from the bundled CHANGELOG) and the full release notes.
+    func testAboutShowsWhatsNewAndReleaseNotes() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-cp-show-about"]
+        app.launchArguments += ["-cp-no-splash", "-cp-restore-fixtures"]; app.launch()
+        XCTAssertTrue(app.navigationBars["About OCCA"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] \"What's new in\"")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'New '")).firstMatch.exists, "Entry counts")
+        let about = XCTAttachment(screenshot: app.screenshot()); about.name = "about-whats-new"; about.lifetime = .keepAlways; add(about)
+        let link = app.buttons["aboutReleaseNotes"]
+        var swipes = 0
+        while !(link.exists && link.isHittable), swipes < 4 { app.swipeUp(); swipes += 1 }
+        link.tap()
+        XCTAssertTrue(app.navigationBars["Release notes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["OCCA 1.0.0"].exists || app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'OCCA 1.'")).count > 0)
+        XCTAssertTrue(app.staticTexts["This version"].exists)
+        let notes = XCTAttachment(screenshot: app.screenshot()); notes.name = "release-notes"; notes.lifetime = .keepAlways; add(notes)
+    }
 }

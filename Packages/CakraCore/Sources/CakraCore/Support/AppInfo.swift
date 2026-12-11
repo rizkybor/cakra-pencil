@@ -65,5 +65,5 @@ public enum AppInfo {
     ]
 
     /// Specifications the symbol sets follow.
-    public static let specificationCredit = "ISOM 2017-2, ISSprOM 2019-2 and ISInOM 6.7.3 specifications by the International Orienteering Federation (IOF); ISInOM is licensed CC BY 4.0."
+    public static let specificationCredit = "ISOM 2017-2, ISSprOM 2019-2 and ISInOM 6.7.3 specifications by the International Orienteering Federation (IOF); ISInOM is licensed CC BY 4.0. Control description symbols from the IOF International Specification for Control Descriptions 2024 (artwork based on the 1990 edition with drawings by Matthew Cook)."
 }

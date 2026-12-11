@@ -7,9 +7,11 @@ struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var storage: StorageInfo?
 
+    private var shortVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0" }
+
     private var version: String {
         let info = Bundle.main.infoDictionary
-        let v = info?["CFBundleShortVersionString"] as? String ?? "1.0"
+        let v = shortVersion
         let b = info?["CFBundleVersion"] as? String ?? "1"
         return "Version \(v) (\(b))"
     }
@@ -36,6 +38,10 @@ struct AboutView: View {
                             .padding(.top, CP.Space.xs)
                     }
                     .accessibilityElement(children: .combine)
+
+                    if let notes = ReleaseNotes.bundled, let current = notes.version(shortVersion) ?? notes.versions.first {
+                        whatsNewCard(current)
+                    }
 
                     card {
                         VStack(alignment: .leading, spacing: CP.Space.m) {
@@ -163,6 +169,54 @@ struct AboutView: View {
         .frame(minWidth: CP.isMac ? 760 : nil, idealWidth: CP.isMac ? 820 : nil,
                minHeight: CP.isMac ? 820 : nil, idealHeight: CP.isMac ? 900 : nil)
         .modifier(PageSizedSheet())
+    }
+
+    /// What's new in this version: the CHANGELOG summary, entry counts and areas, and a link to all release notes.
+    private func whatsNewCard(_ v: ReleaseNotes.Version) -> some View {
+        card {
+            VStack(alignment: .leading, spacing: CP.Space.m) {
+                heading("What's new in \(v.number)")
+                if !v.summary.isEmpty {
+                    Text(v.summary)
+                        .font(.system(size: CP.fs(15), weight: .semibold))
+                        .foregroundStyle(CP.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: CP.Space.s) {
+                    ForEach(v.counts, id: \.kind) { c in
+                        ReleaseKindBadge(kind: c.kind, count: c.count)
+                    }
+                }
+                ForEach(v.groups, id: \.title) { g in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(g.title.isEmpty ? "Changes" : g.title)
+                            .font(.system(size: CP.fs(13), weight: .semibold))
+                            .foregroundStyle(CP.inkMuted)
+                        // Highlights: the first new features of the area (or its first entries).
+                        let top = (g.entries.filter { $0.kind == "New" } + g.entries.filter { $0.kind != "New" }).prefix(2)
+                        ForEach(Array(top.enumerated()), id: \.offset) { _, e in
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text("•").foregroundStyle(CP.inkMuted)
+                                Text(ReleaseNotesView.markdown(e.text))
+                                    .font(.system(size: CP.fs(13)))
+                                    .foregroundStyle(CP.ink)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+                NavigationLink {
+                    ReleaseNotesView(notes: ReleaseNotes.bundled ?? ReleaseNotes(versions: []), current: v.number)
+                } label: {
+                    Label("All release notes (\(v.entryCount) changes in \(v.number))", systemImage: "list.bullet.rectangle")
+                        .font(.system(size: CP.fs(13), weight: .medium))
+                }
+                .accessibilityIdentifier("aboutReleaseNotes")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("aboutWhatsNew")
     }
 
     /// PT. Jendela Cakra Digital: address, email, phone / WhatsApp, website — each opens the matching app.
@@ -321,5 +375,109 @@ struct StorageInfo: Sendable {
         if b >= 1e9 { return "\(Fmt.number(b / 1e9, decimals: 2)) GB" }
         if b >= 1e6 { return "\(Fmt.number(b / 1e6, decimals: 1)) MB" }
         return "\(Fmt.number(max(b / 1e3, 0), decimals: 0)) KB"
+    }
+}
+
+extension ReleaseNotes {
+    /// CHANGELOG.md shipped in the app bundle (one source of truth with the repository and the HRIS versions list).
+    static let bundled: ReleaseNotes? = Bundle.main.url(forResource: "CHANGELOG", withExtension: "md")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        .map { ReleaseNotes(markdown: $0) }
+        .flatMap { $0.versions.isEmpty ? nil : $0 }
+}
+
+/// "New 12", "Improved 30", "Fixed 16" pill.
+struct ReleaseKindBadge: View {
+    let kind: String
+    var count: Int?
+
+    static func tone(_ kind: String) -> CP.Tone {
+        switch kind {
+        case "New": return CP.sage
+        case "Improved": return CP.sky
+        case "Fixed": return CP.peach
+        default: return CP.sand
+        }
+    }
+
+    var body: some View {
+        let tone = Self.tone(kind)
+        Text(count.map { "\(kind) \($0)" } ?? kind)
+            .font(.system(size: CP.fs(11), weight: .semibold))
+            .foregroundStyle(tone.strong)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(tone.fill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+    }
+}
+
+/// Every version from CHANGELOG.md with its areas and entries (About › All release notes).
+struct ReleaseNotesView: View {
+    let notes: ReleaseNotes
+    let current: String
+
+    static func markdown(_ s: String) -> AttributedString {
+        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: CP.Space.xl) {
+                ForEach(notes.versions, id: \.number) { v in
+                    VStack(alignment: .leading, spacing: CP.Space.m) {
+                        HStack(alignment: .firstTextBaseline, spacing: CP.Space.s) {
+                            Text("OCCA \(v.number)")
+                                .font(.system(size: CP.fs(20), weight: .bold))
+                                .foregroundStyle(CP.ink)
+                            if !v.status.isEmpty {
+                                Text(v.status).font(.system(size: CP.fs(13))).foregroundStyle(CP.inkMuted)
+                            }
+                            if v.number == current {
+                                Text("This version")
+                                    .font(.system(size: CP.fs(11), weight: .semibold))
+                                    .foregroundStyle(CP.lavender.strong)
+                                    .padding(.horizontal, 8).padding(.vertical, 3)
+                                    .background(CP.lavender.fill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            }
+                        }
+                        if !v.summary.isEmpty {
+                            Text(v.summary).font(.system(size: CP.fs(14))).foregroundStyle(CP.ink)
+                        }
+                        ForEach(v.groups, id: \.title) { g in
+                            VStack(alignment: .leading, spacing: CP.Space.s) {
+                                if !g.title.isEmpty {
+                                    Text(g.title.uppercased())
+                                        .font(.system(size: CP.fs(12), weight: .semibold))
+                                        .tracking(0.6)
+                                        .foregroundStyle(CP.inkMuted)
+                                }
+                                ForEach(Array(g.entries.enumerated()), id: \.offset) { _, e in
+                                    HStack(alignment: .firstTextBaseline, spacing: CP.Space.s) {
+                                        if !e.kind.isEmpty {
+                                            ReleaseKindBadge(kind: e.kind).frame(width: 82, alignment: .leading)
+                                        }
+                                        Text(Self.markdown(e.text))
+                                            .font(.system(size: CP.fs(14)))
+                                            .foregroundStyle(CP.ink)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .textSelection(.enabled)
+                                    }
+                                }
+                            }
+                            .padding(CP.Space.l)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(CP.paper, in: RoundedRectangle(cornerRadius: CP.Radius.panel))
+                            .overlay(RoundedRectangle(cornerRadius: CP.Radius.panel).strokeBorder(CP.line))
+                        }
+                    }
+                }
+            }
+            .padding(CP.Space.xl)
+            .frame(maxWidth: 820)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("releaseNotesList")
+        }
+        .background(CP.paper2)
+        .navigationTitle("Release notes")
     }
 }

@@ -1574,9 +1574,10 @@ private struct ControlEditor: View {
                     .background(CP.paper, in: RoundedRectangle(cornerRadius: CP.Radius.control))
                     .overlay(RoundedRectangle(cornerRadius: CP.Radius.control).strokeBorder(CP.line))
                 VStack(spacing: 0) {
-                    columnRow(.d, value: c.description.feature) { v in model.updateControl(controlID) { $0.description.feature = v } }
-                    rowDivider
+                    // Columns in sheet order C → H.
                     columnRow(.c, value: c.description.which) { v in model.updateControl(controlID) { $0.description.which = v } }
+                    rowDivider
+                    columnRow(.d, value: c.description.feature) { v in model.updateControl(controlID) { $0.description.feature = v } }
                     rowDivider
                     columnRow(.e, value: c.description.appearance) { v in model.updateControl(controlID) { $0.description.appearance = v } }
                     rowDivider
