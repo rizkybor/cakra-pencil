@@ -394,6 +394,11 @@ private struct CourseStatusBar: View {
         case .line?: return "Line: drag from start point to end point · drag object = move"
         default: break
         }
+        if model.controlPlacement == .control, let at = model.courseInsertIndex, let course = model.selectedCourse {
+            let list = model.courseSet.controls(of: course)
+            let after = list.indices.contains(at - 1) ? list[at - 1].label(in: model.courseSet) : "the start"
+            return "Add to course \(course.name) after \(after): tap a grey control or the map · taps continue in order"
+        }
         let target = model.selectedCourse.map { "course \($0.name)" } ?? "all controls"
         return "Tap the map: new \(model.controlPlacement.label.lowercased()) (\(target)) · drag = move"
     }
@@ -413,8 +418,8 @@ struct CoursePlannerPanel: View {
     @State private var eventTitle = ""
     @State private var organizer = ""
     /// Stable binding (not a new `.constant` each render) so the List doesn't reload every row.
-    @State private var editMode = EditMode.inactive
-    private var reordering: Bool { editMode == .active }
+    /// Rows picked in the control order (Edit), removed together.
+    @State private var picked = Set<Int>()
 
     private var set: CourseSet { model.courseSet }
 
@@ -588,6 +593,12 @@ struct CoursePlannerPanel: View {
             SolidMenu(items: [
                 .action("Rename", icon: "pencil") { newName = course.name; renaming = course },
                 .action("Duplicate", icon: "plus.square.on.square") { model.duplicateCourse(course.id) },
+            ] + set.courses.filter { $0.id != course.id }.map { other in
+                .action("Use controls of \(other.name)", icon: "arrow.triangle.branch", section: "Controls") {
+                    model.useControls(of: other.id, in: course.id)
+                }
+            } + [
+                .divider,
                 .action("Zoom to course", icon: "scope") { model.zoomToCourse() },
                 .divider,
                 .action("Delete course", icon: "trash", role: .destructive) { model.deleteCourse(course.id) },
@@ -645,11 +656,7 @@ struct CoursePlannerPanel: View {
             return course.kind == .score ? "" : "\(n)"
         }
         return VStack(alignment: .leading, spacing: CP.Space.xs) {
-            group("Control order", accessory: {
-                Button(reordering ? "Done" : "Reorder") { editMode = reordering ? .inactive : .active }
-                    .font(.system(size: CP.fs(13), weight: .semibold))
-                    .disabled(list.count < 2)
-            }) {
+            group("Control order") {
                 VStack(spacing: 0) {
                     if list.isEmpty {
                         Text("Select Start in the left rail and tap the map, then Control, and end with Finish.")
@@ -658,8 +665,21 @@ struct CoursePlannerPanel: View {
                     ForEach(Array(list.enumerated()), id: \.offset) { i, c in
                         if i > 0 { Divider().overlay(CP.line) }
                         HStack(spacing: CP.Space.xs) {
+                            Button { if picked.contains(i) { picked.remove(i) } else { picked.insert(i) } } label: {
+                                Image(systemName: picked.contains(i) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(picked.contains(i) ? Color(hexString: "#A626FF") : CP.inkMuted)
+                            }
+                            .accessibilityLabel("Select \(c.label(in: set))")
+                            .help("Select \(c.label(in: set))")
                             controlRow(c, number: numbers[i], detail: i > 0 && course.kind == .normal ? "\(Int(legs[i - 1].rounded())) m" : nil)
-                            if reordering {
+                            if c.kind != .finish {
+                                Button { model.beginInsert(after: i) } label: {
+                                    Image(systemName: model.courseInsertIndex == i + 1 ? "plus.circle.fill" : "plus.circle")
+                                }
+                                .accessibilityLabel("Add control after \(c.label(in: set))")
+                                .help("Add control after \(c.label(in: set)): tap a grey control or the map")
+                            }
+                            Group {
                                 Button { model.moveSelectedCourseControls(from: [i], to: i - 1) } label: { Image(systemName: "arrow.up") }
                                     .disabled(i == 0)
                                     .accessibilityLabel("Move up \(c.label(in: set))")
@@ -677,7 +697,29 @@ struct CoursePlannerPanel: View {
                     }
                 }
             }
-            Text(reordering ? "↑ ↓ change the order, ⊖ removes from the course (the control stays on the map)." : "Tap a row for the code and IOF description. Reorder to move or remove controls.")
+            if !list.isEmpty {
+                HStack(spacing: CP.Space.s) {
+                    Button(picked.count == list.count ? "Select none" : "Select all") {
+                        picked = picked.count == list.count ? [] : Set(list.indices)
+                    }
+                    Spacer()
+                    Button(role: .destructive) {
+                        model.removeFromSelectedCourse(at: IndexSet(picked))
+                        picked = []
+                    } label: {
+                        Label(picked.isEmpty ? "Remove from course" : "Remove \(picked.count) from course", systemImage: "minus.circle")
+                    }
+                    .disabled(picked.isEmpty)
+                    .accessibilityIdentifier("removePickedControls")
+                }
+                .font(.system(size: CP.fs(13), weight: .semibold))
+                .buttonStyle(.borderless)
+                .padding(.horizontal, CP.Space.xs)
+            }
+            Color.clear.frame(height: 0)
+                .onChange(of: course.controlIDs) { _, _ in picked = [] }
+                .onChange(of: course.id) { _, _ in picked = [] }
+            Text("Tap a row for the code and IOF description · ○ pick controls to remove together · ⊕ adds the next tapped control after that row · ↑ ↓ change the order · ⊖ removes one. Removed controls stay on the map in grey.")
                 .font(.system(size: CP.fs(12))).foregroundStyle(CP.inkMuted)
                 .padding(.horizontal, CP.Space.xs)
         }
