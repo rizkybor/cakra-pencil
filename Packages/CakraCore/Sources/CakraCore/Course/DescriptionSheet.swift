@@ -103,10 +103,15 @@ public struct DescriptionSheet: Hashable, Sendable {
                 if sp.isInstruction {
                     rows[i].thickBelow = true
                     if i > 0 { rows[i - 1].thickBelow = true }
+                } else {
+                    rows[i].thickBelow = true   // 14.1 distance to the start triangle: heading part, thick below
                 }
             } else if rows[i].kind == .control {
                 n += 1
                 if n % 3 == 0 { rows[i].thickBelow = true }
+            } else if rows[i].kind == .start {
+                // IOF sample sheet: a thick line closes the start (and 14.1) rows above the first control.
+                rows[i].thickBelow = true
             }
         }
     }
