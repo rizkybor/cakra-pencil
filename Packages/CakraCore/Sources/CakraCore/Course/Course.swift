@@ -314,12 +314,13 @@ public struct CourseSet: Codable, Hashable, Sendable {
     public var printLayout: CoursePrintLayout?
     /// Extra text, shapes, and images on the course map (nil in older packages).
     public var items: [CourseItem]?
-    /// Numbering of the stored control description symbols: `descriptionFormatCurrent` (IOF 2024).
-    /// Missing in data saved before the 2024 update, which is migrated once when decoded.
+    /// Numbering of the stored control description symbols: `descriptionFormatCurrent`.
+    /// Missing in data saved before the 2024 update; older data is migrated once when decoded.
     public var descriptionFormat: Int? = CourseSet.descriptionFormatCurrent
 
-    /// IOF Control Descriptions edition used by the stored symbol ids.
-    public static let descriptionFormatCurrent = 2024
+    /// Revision of the stored symbol ids: 2024 = IOF 2024 symbols; 2025 = IOF 2024 with the column C codes
+    /// Upper 0.3, Lower 0.4, Middle 0.5 (earlier saved as 0.2 / 0.3 / 0.4).
+    public static let descriptionFormatCurrent = 2025
 
     public var allItems: [CourseItem] { items ?? [] }
 
@@ -350,6 +351,9 @@ public struct CourseSet: Codable, Hashable, Sendable {
         let format = try c.decodeIfPresent(Int.self, forKey: .descriptionFormat) ?? 2018
         if format < 2024 {
             for i in controls.indices { controls[i].description = controls[i].description.migratedFrom2018() }
+        }
+        if format < 2025 {
+            for i in controls.indices { controls[i].description = controls[i].description.migratedColumnC() }
         }
         descriptionFormat = Self.descriptionFormatCurrent
     }

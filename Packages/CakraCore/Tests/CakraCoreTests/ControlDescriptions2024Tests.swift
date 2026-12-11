@@ -114,7 +114,7 @@ final class ControlDescriptions2024Tests: XCTestCase {
         let i = 1
         set.controls[i].description = ControlDescription(feature: "5.24", location: "11.8", other: "12.4")
         var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(set)) as! [String: Any]
-        XCTAssertEqual(json["descriptionFormat"] as? Int, 2024)
+        XCTAssertEqual(json["descriptionFormat"] as? Int, CourseSet.descriptionFormatCurrent)
         // New data: 5.24 is the 2024 railway, nothing changes.
         let same = try JSONDecoder().decode(CourseSet.self, from: JSONEncoder().encode(set))
         XCTAssertEqual(same.controls[i].description, set.controls[i].description)
@@ -123,9 +123,43 @@ final class ControlDescriptions2024Tests: XCTestCase {
         json.removeValue(forKey: "descriptionFormat")
         let old = try JSONDecoder().decode(CourseSet.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertEqual(old.controls[i].description, ControlDescription(feature: IOFSymbols.Legacy.rubbishBin, location: "12.4N", other: "13.3"))
-        XCTAssertEqual(old.descriptionFormat, 2024)
+        XCTAssertEqual(old.descriptionFormat, CourseSet.descriptionFormatCurrent)
         let again = try JSONDecoder().decode(CourseSet.self, from: JSONEncoder().encode(old))
         XCTAssertEqual(again.controls[i].description, old.controls[i].description, "Round trip does not migrate twice")
+    }
+
+    func testTracedIOFArtwork() throws {
+        // Non-directional symbols of columns C–H use the traced IOF 2024 artwork; each ring stays inside the cell.
+        for id in ["0.3", "0.5", "1.1", "2.4", "3.10", "4.8", "5.24", "8.10", "10.2", "12.14", "13.3"] {
+            guard case let .area(rings)? = IOFPictogram.shapes(id)?.first else { return XCTFail("\(id) not traced") }
+            XCTAssertFalse(rings.isEmpty, id)
+            for p in rings.joined() { XCTAssertTrue((-0.02...1.02).contains(p.x) && (-0.02...1.02).contains(p.y), id) }
+        }
+        // Holes: 1.9 hill (ellipse outline) is an outer and an inner ring, filled even-odd in the PDF.
+        guard case let .area(hill)? = IOFPictogram.shapes("1.9")?.first else { return XCTFail("1.9") }
+        XCTAssertEqual(hill.count, 2)
+        XCTAssertTrue(IOFPictogram.pdf(IOFPictogram.shapes("1.9")!, x0: 0, y0: 0, size: 20, textWidth: { _, _ in 0 }).contains("f*"))
+        // Directional symbols and the stairway are still drawn in code.
+        if case .area? = IOFPictogram.shapes("12.4N")?.first { XCTFail("12.4 is rotated, not traced") }
+        if case .area? = IOFPictogram.shapes("0.1NE")?.first { XCTFail("0.1 arrow is drawn in code") }
+    }
+
+    func testColumnCCodesFollowIOF2024() throws {
+        XCTAssertEqual(IOFSymbols.symbol("0.3")?.english, "Upper")
+        XCTAssertEqual(IOFSymbols.symbol("0.4")?.english, "Lower")
+        XCTAssertEqual(IOFSymbols.symbol("0.5")?.english, "Middle")
+        XCTAssertNil(IOFSymbols.symbol("0.2"))
+        // Saved with format 2024 (old codes): moved once, without chaining 0.2 → 0.3 → 0.4.
+        var (set, _) = course()
+        set.controls[0].description = ControlDescription(which: "0.2", feature: "1.9")
+        set.controls[1].description = ControlDescription(which: "0.3", feature: "1.9")
+        set.controls[2].description = ControlDescription(which: "0.4", feature: "1.9")
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(set)) as! [String: Any]
+        json["descriptionFormat"] = 2024
+        let old = try JSONDecoder().decode(CourseSet.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(old.controls.prefix(3).map(\.description.which), ["0.3", "0.4", "0.5"])
+        let again = try JSONDecoder().decode(CourseSet.self, from: JSONEncoder().encode(old))
+        XCTAssertEqual(again.controls.prefix(3).map(\.description.which), ["0.3", "0.4", "0.5"], "Not migrated twice")
     }
 
     // MARK: Sheet rows
