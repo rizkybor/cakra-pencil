@@ -92,6 +92,23 @@ extension Feature {
         return f
     }
 
+    /// Turned clockwise by `degrees` around `center` (a group's common pivot): every node and handle moves, and the
+    /// object's own angle grows by the same amount (point symbols turn their shape).
+    public func rotated(by degrees: Double, around center: Point2D) -> Feature {
+        guard degrees != 0 else { return self }
+        func r(_ p: Point2D) -> Point2D { Feature.rotate(p, around: center, degrees: degrees) }
+        var f = mappingAllNodes { n in
+            var m = n
+            m.point = r(n.point)
+            m.inHandle = n.inHandle.map(r)
+            m.outHandle = n.outHandle.map(r)
+            return m
+        }
+        let angle = Feature.normalizedDegrees(rotationDegrees + degrees)
+        f.rotationDeg = abs(angle) < 1e-9 ? nil : angle
+        return f
+    }
+
     public func scaled(by k: Double, around center: Point2D) -> Feature {
         guard kind != .point, k > 0 else { return self }
         func s(_ p: Point2D) -> Point2D { Point2D(x: center.x + (p.x - center.x) * k, y: center.y + (p.y - center.y) * k) }

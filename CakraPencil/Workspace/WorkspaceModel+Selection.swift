@@ -23,10 +23,21 @@ extension WorkspaceModel {
 
     func isSelected(_ id: UUID) -> Bool { selectedFeatureID == id || extraSelectedIDs.contains(id) }
 
-    /// Add an object to the selection, or deselect it if already selected.
+    /// Add an object (with its group) to the selection, or deselect it if already selected.
     func toggleSelection(_ f: Feature) {
         selectedNodeIndex = nil
         cutMode = false
+        let members = groupMembers(of: f)
+        if members.count > 1 {
+            if isSelected(f.id) {
+                for m in members { removeFromSelection(m.id) }
+            } else {
+                for m in members where !isSelected(m.id) {
+                    if selectedFeatureID == nil { select(m) } else { extraSelectedIDs.insert(m.id) }
+                }
+            }
+            return
+        }
         if selectedFeatureID == f.id {
             // Deselect the primary object: the next extra object becomes primary.
             let next = features.first { extraSelectedIDs.contains($0.id) }
@@ -41,9 +52,22 @@ extension WorkspaceModel {
         }
     }
 
-    /// Replace/extend the selection with these objects (selection box). Locked/hidden objects are skipped.
+    /// Take one object out of the selection (the next one becomes primary when it was the primary).
+    private func removeFromSelection(_ id: UUID) {
+        if selectedFeatureID == id {
+            let next = features.first { extraSelectedIDs.contains($0.id) }
+            selectedFeatureID = next?.id
+            if let next { extraSelectedIDs.remove(next.id) }
+        } else {
+            extraSelectedIDs.remove(id)
+        }
+    }
+
+    /// Replace/extend the selection with these objects and their groups (selection box). Locked/hidden objects are
+    /// skipped.
     func addToSelection(_ list: [Feature]) {
-        let usable = list.filter { $0.isVisible && !$0.isLocked }
+        var seen = Set<UUID>()
+        let usable = list.flatMap { groupMembers(of: $0) }.filter { $0.isVisible && !$0.isLocked && seen.insert($0.id).inserted }
         guard !usable.isEmpty else { return }
         selectedNodeIndex = nil
         for f in usable where !isSelected(f.id) {
@@ -84,6 +108,9 @@ extension WorkspaceModel {
         guard !originals.isEmpty else { return }
         let d = duplicateOffset
         var copies: [Feature] = []
+        // Copies of a group form a new group of their own.
+        var newGroups: [UUID: UUID] = [:]
+        for g in Set(originals.compactMap(\.groupID)) { newGroups[g] = UUID() }
         editFeatures { list in
             // From the back so the insertion indices stay correct.
             for o in originals.reversed() {
@@ -92,6 +119,7 @@ extension WorkspaceModel {
                 c.id = UUID()
                 c.createdAt = Date()
                 c.isLocked = false
+                c.groupID = o.groupID.flatMap { newGroups[$0] }
                 c.name = o.displayName + " copy"
                 c = c.moved(by: d)   // holes move with the outer ring
                 list.insert(c, at: i + 1)

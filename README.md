@@ -49,7 +49,7 @@ files that open on both iPad and Mac.
   scales are locked like the other scales outside 1:4000 / 1:10000.
 - OCAD/OOM-style vector tools: bezier Pen, Freehand, Rectangle, Ellipse, Move Tool, Node Tool, Corner Tool
   (Convert to Sharp / Smooth / Smart), Measure Tool, follow object, auto-join, **Join / Merge**, fill area,
-  cut / split / scale / parallel, precise Shift-rotation.
+  cut / split / scale / parallel, precise Shift-rotation, **Group / Ungroup** (one box to move, scale and rotate).
 - Apple Pencil sketching with ISOM pen presets; contours from a DEM (built-in Terrain Tiles, GeoTIFF, ASCII Grid,
   GeoJSON) with interval, index and form lines.
 - North lines grid (grid or magnetic north) with quick show/hide (⇧⌘G), labeled scale bar, and frame corners in
