@@ -50,6 +50,8 @@ New standards, indoor maps and cutting tools. Mac and iPad.
 ### Course planning
 
 - **Fixed:** a control used by several courses keeps its number in the same spot on every course (and in "All controls"): the number placement looks at the legs of all courses, not only the open one.
+- **New:** Node Tool (A) on the Course page: reshape course objects: drag a point, tap the outline to add one, double-tap a point to remove it. Rectangles and 709 out-of-bounds areas become free polygons; ellipses resize by their corners.
+- **Improved:** Description position shows the printed map of the course behind the box, so it can be placed clear of controls and map detail.
 - **New:** control order list: pick several controls (○) and remove them from the course at once; ⊕ on a row adds the next tapped control (grey or new) right after it, and further taps continue in order; ↑ ↓ and ⊖ are always shown (no Reorder button).
 - **New:** controls a course doesn't use stay on the map in grey with their code while planning (not exported or printed), so tapping one adds it to the open course. Course menu → "Use controls of …" fills an existing course from another one.
 - **New:** New course → "Same controls as …": a new course starts from another course's start, controls and finish, so courses that differ in a few controls only need those added or removed.

@@ -70,6 +70,8 @@ final class VectorEditView: UIView {
         case control(id: UUID, start: Point2D, original: Point2D, before: CourseSet)
         /// Course page: move an object (text/shape/image).
         case courseItem(original: CourseItem, start: Point2D, before: CourseSet)
+        /// Course Node Tool: drag node `index` of a course object.
+        case courseNode(original: CourseItem, index: Int, before: CourseSet)
         /// Course page: drag a new rectangle/ellipse/line.
         case courseShape(kind: CourseItem.Kind, start: CGPoint)
         /// Move all selected objects. Without moving (tap): `tap` runs at the end.
@@ -575,6 +577,42 @@ final class VectorEditView: UIView {
                 model.toggleLegGap(at: p, toleranceM: metersPerPoint * Double(Self.pathHit))   // shows the "open a course" hint
                 drag = .none
             }
+        case .control where model.courseEditMode == .nodes:
+            // Course Node Tool: points of the selected object; tap another object to select it.
+            let hitR = metersPerPoint * Double(Self.nodeHit)
+            if let item = model.selectedCourseItem, !item.nodes.isEmpty {
+                let nodes = item.nodes
+                if let i = nodes.indices.min(by: { nodes[$0].distance(to: p) < nodes[$1].distance(to: p) }), nodes[i].distance(to: p) <= hitR {
+                    if touch.tapCount >= 2 {
+                        let before = model.courseSet
+                        let removed = item.removingNode(i)
+                        if removed != item {
+                            model.replaceCourseItemLive(removed)
+                            model.commitCourseEdit(from: before)
+                        }
+                        drag = .none
+                    } else {
+                        drag = .courseNode(original: item, index: i, before: model.courseSet)
+                    }
+                    break
+                }
+                if item.canAddNodes, let seg = item.nearestSegment(to: p), seg.distance <= metersPerPoint * Double(Self.pathHit) {
+                    // New point on the outline, dragged right away.
+                    let before = model.courseSet
+                    let added = item.insertingNode(after: seg.index, at: seg.point)
+                    model.replaceCourseItemLive(added)
+                    drag = .courseNode(original: added, index: seg.index + 1, before: before)
+                    moved = true
+                    break
+                }
+            }
+            if let item = model.courseItem(near: p, radiusM: metersPerPoint * Double(Self.pathHit)), !item.nodes.isEmpty {
+                model.selectedCourseItemID = item.id
+            } else {
+                model.selectedCourseItemID = nil
+            }
+            model.selectedControlID = nil
+            drag = .none
         case .control where model.courseEditMode == .move:
             // Course Move Tool: select and move controls and objects; tap empty space = deselect, nothing is placed.
             if let c = model.control(near: p, radiusM: metersPerPoint * Double(Self.nodeHit)) {
@@ -895,6 +933,9 @@ final class VectorEditView: UIView {
             let d = p - start
             guard d.distance(to: Point2D(x: 0, y: 0)) > metersPerPoint * 3 || moved else { break }
             model.moveControlLive(id, to: original + d)
+            moved = true
+        case let .courseNode(original, index, _):
+            model.replaceCourseItemLive(original.movingNode(index, to: p))
             moved = true
         case let .courseItem(original, start, _):
             let d = p - start
@@ -1255,6 +1296,8 @@ final class VectorEditView: UIView {
         }
         if case let .courseItem(_, _, before) = drag {
             if moved { model.commitCourseEdit(from: before) }
+        } else if case let .courseNode(_, _, before) = drag {
+            if moved { model.commitCourseEdit(from: before) }
         } else if case let .control(id, _, _, before) = drag {
             if moved { model.commitCourseEdit(from: before) } else { model.tapControl(id) }
         } else if moved, case let .node(_, _, original) = drag {
@@ -1290,6 +1333,8 @@ final class VectorEditView: UIView {
         if let before = selectionBeforeTouch, let model { model.restoreSelection(before) }
         selectionBeforeTouch = nil
         if case let .courseItem(_, _, before) = drag {
+            if moved, let model { model.commitCourseEdit(from: before) }
+        } else if case let .courseNode(_, _, before) = drag {
             if moved, let model { model.commitCourseEdit(from: before) }
         } else if case let .control(_, _, _, before) = drag {
             if moved, let model { model.commitCourseEdit(from: before) }
@@ -1398,6 +1443,17 @@ final class VectorEditView: UIView {
                 selectionLayer.path = UIBezierPath(ovalIn: CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)).cgPath
                 let dot: CGFloat = 2.5
                 controlCenterLayer.path = UIBezierPath(ovalIn: CGRect(x: center.x - dot, y: center.y - dot, width: 2 * dot, height: 2 * dot)).cgPath
+            } else if model.courseEditMode == .nodes, let item = model.selectedCourseItem, !item.nodes.isEmpty {
+                // Node Tool: the object's outline and a square per point.
+                let pts = item.nodes.map(toScreen)
+                let path = UIBezierPath()
+                path.move(to: pts[0])
+                for q in pts.dropFirst() { path.addLine(to: q) }
+                if item.nodesClosed { path.close() }
+                selectionLayer.path = path.cgPath
+                let squares = UIBezierPath()
+                for s in pts { squares.append(UIBezierPath(rect: CGRect(x: s.x - 4, y: s.y - 4, width: 8, height: 8))) }
+                nodeLayer.path = squares.cgPath
             } else if let item = model.selectedCourseItem, let b = item.bounds(sheet: model.project.sheet) {
                 // Dashed box around the selected course object (slightly larger).
                 let pad = metersPerPoint * 6
