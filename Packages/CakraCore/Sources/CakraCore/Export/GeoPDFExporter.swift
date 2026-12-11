@@ -101,13 +101,10 @@ public enum GeoPDFExporter {
             }
             return s
         }
-        func rgb(_ hex: String) -> String {
-            let v = rgbComponents(hex: hex) ?? (0, 0, 0)
-            return "\(n(v.r)) \(n(v.g)) \(n(v.b))"
-        }
-        // Map symbols: DeviceCMYK fill / stroke operators; objects without a symbol (sketch areas and lines): RGB.
-        func fillOp(_ hex: String, cmyk: Bool = true) -> String { cmyk ? "\(cmykString(hex)) k" : "\(rgb(hex)) rg" }
-        func strokeOp(_ hex: String, cmyk: Bool = true) -> String { cmyk ? "\(cmykString(hex)) K" : "\(rgb(hex)) RG" }
+        // Everything printed is DeviceCMYK (IOF Printing and Colour Definitions: print and PDF in CMYK): symbol colours
+        // with the spec CMYK, other colours (objects without a symbol, sketch) converted, black / grey as K only.
+        func fillOp(_ hex: String, cmyk _: Bool = true) -> String { "\(cmykString(hex)) k" }
+        func strokeOp(_ hex: String, cmyk _: Bool = true) -> String { "\(cmykString(hex)) K" }
         // Point symbols: standard elements × sizeFactor, paper mm → pt.
         func drawPoint(_ f: Feature, level: Int? = nil) {
             guard let node = f.nodes.first else { return }
@@ -205,8 +202,8 @@ public enum GeoPDFExporter {
                         }
                     }
                 } else {
-                    c += "q /GSArea gs \(rgb(f.colorHex)) rg\n\(path(f))f*\nQ\n"
-                    c += "1 J 1 j [] 0 d \(rgb(f.colorHex)) RG \(n(f.widthMM * ptPerMM)) w\n\(path(f))S\n"
+                    c += "q /GSArea gs \(fillOp(f.colorHex))\n\(path(f))f*\nQ\n"
+                    c += "1 J 1 j [] 0 d \(strokeOp(f.colorHex)) \(n(f.widthMM * ptPerMM)) w\n\(path(f))S\n"
                 }
             case .line:
                 // Ends: 0 J / 0 j = butt + miter, 1 J / 1 j = round. Pattern: [dash gap …] 0 d.
@@ -247,10 +244,10 @@ public enum GeoPDFExporter {
             guard let first = s.points.first else { continue }
             let w = s.widthMM * ptPerMM
             if s.points.count == 1 {
-                c += "\(rgb(s.colorHex)) RG \(n(w)) w \(pt(first)) m \(pt(first)) l S\n"
+                c += "\(strokeOp(s.colorHex)) \(n(w)) w \(pt(first)) m \(pt(first)) l S\n"
                 continue
             }
-            c += "\(rgb(s.colorHex)) RG \(n(w)) w \(pt(first)) m\n"
+            c += "\(strokeOp(s.colorHex)) \(n(w)) w \(pt(first)) m\n"
             for p in s.points.dropFirst() { c += "\(pt(p)) l\n" }
             c += "S\n"
         }
@@ -260,14 +257,14 @@ public enum GeoPDFExporter {
         if let text = req.background?.attribution, !text.isEmpty, bgImage != nil {
             let w = Double(text.count) * 5 * 0.5
             // Credit at the bottom right of the map area, on a white strip (Helvetica 5 pt ≈ 2.5 pt per character).
-            c += "q 1 1 1 rg \(n(box.x1 - w - 4)) \(n(box.y0 + 1)) \(n(w + 3)) 7 re f Q\n"
-            c += "BT /F1 5 Tf 0.25 0.25 0.25 rg \(n(box.x1 - w - 2.5)) \(n(box.y0 + 2.8)) Td (\(pdfString(text))) Tj ET\n"
+            c += "q 0 0 0 0 k \(n(box.x1 - w - 4)) \(n(box.y0 + 1)) \(n(w + 3)) 7 re f Q\n"
+            c += "BT /F1 5 Tf 0 0 0 0.75 k \(n(box.x1 - w - 2.5)) \(n(box.y0 + 2.8)) Td (\(pdfString(text))) Tj ET\n"
         }
         if let mark = req.watermark, !mark.isEmpty {
             // Bottom-left of the map area on a white strip (Helvetica 6 pt ≈ 3 pt per character).
             let w = Double(mark.count) * 6 * 0.5
-            c += "q 1 1 1 rg \(n(box.x0 + 1)) \(n(box.y0 + 1)) \(n(w + 5)) 8.5 re f Q\n"
-            c += "BT /F2 6 Tf 0.2 0.2 0.2 rg \(n(box.x0 + 3.5)) \(n(box.y0 + 3.2)) Td (\(pdfString(mark))) Tj ET\n"
+            c += "q 0 0 0 0 k \(n(box.x0 + 1)) \(n(box.y0 + 1)) \(n(w + 5)) 8.5 re f Q\n"
+            c += "BT /F2 6 Tf 0 0 0 0.8 k \(n(box.x0 + 3.5)) \(n(box.y0 + 3.2)) Td (\(pdfString(mark))) Tj ET\n"
         }
         c += "Q\n"
         // Race map: control descriptions on top of the map (inside the map area).
@@ -275,10 +272,10 @@ public enum GeoPDFExporter {
             c += decorations(layout, sheet: d, req: req, box: box)
         }
         // Map area border + caption in the bottom margin (if there is a margin).
-        c += "0.6 0.6 0.6 RG 0.3 w \(n(box.x0)) \(n(box.y0)) \(n(box.x1 - box.x0)) \(n(box.y1 - box.y0)) re S\n"
+        c += "0 0 0 0.4 K 0.3 w \(n(box.x0)) \(n(box.y0)) \(n(box.x1 - box.x0)) \(n(box.y1 - box.y0)) re S\n"
         if req.sheet.marginMM >= 4 {
             let caption = "\(req.title) · 1:\(req.sheet.scaleDenominator) · \(req.zone.label) (EPSG:\(req.zone.epsg)) · \(AppInfo.name)"
-            c += "BT /F1 6 Tf 0.35 0.35 0.35 rg \(n(box.x0)) \(n(box.y0 - 8)) Td (\(pdfString(caption))) Tj ET\n"
+            c += "BT /F1 6 Tf 0 0 0 0.65 k \(n(box.x0)) \(n(box.y0 - 8)) Td (\(pdfString(caption))) Tj ET\n"
         }
 
         // MARK: Georeferencing
@@ -378,7 +375,7 @@ public enum GeoPDFExporter {
                 c += "\(v) K \(v) k\n"
             case let .width(w):
                 c += "\(n((w ?? o.lineWidthM) * k)) w\n"
-            case .level:
+            case .level, .layout:
                 break
             case let .circle(center, r):
                 c += circlePath(center: center, r: r, pt) + "S\n"
@@ -416,16 +413,105 @@ public enum GeoPDFExporter {
         let cell = 7 * ptPerMM
         var c = "", height = 0.0
         for (i, col) in d.columns(maxRows: maxRows).enumerated() {
-            let (table, h) = descriptionTable(col, x0: 40 + Double(i) * cell * 8, yTop: 800, cell: cell, background: false, symbols: symbols, color: color)
+            let (table, h) = descriptionTable(col, x0: 40 + Double(i) * (cell * 8 + 2 * descriptionMargin(cell) + descriptionColumnGap(cell)), yTop: 800, cell: cell, background: false, symbols: symbols, color: color)
             c += table
             height = max(height, h)
         }
         return c + "BT /F1 6 Tf 40 \(n(800 - height - 14)) Td (\(pdfString("\(AppInfo.name) · IOF control descriptions \(symbols ? "2024" : "(text)")"))) Tj ET\n"
     }
 
+    /// Control descriptions only, at print size: one page per sheet, the page exactly the size of the description block
+    /// (box size, columns and white border from `layout`), to print small and cut out or hand out at the start.
+    public static func descriptionsDocument(_ sheets: [DescriptionSheet], layout: CoursePrintLayout, title: String) -> Data {
+        let cellMM = clampedCellMM(layout), cell = cellMM * ptPerMM, m = descriptionMargin(cell)
+        var objects: [Data] = []
+        func add(_ s: String) -> Int { objects.append(Data(s.utf8)); return objects.count }
+        let catalog = add("<< /Type /Catalog /Pages 2 0 R >>")
+        let pages = add("")
+        let font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+        let bold = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
+        var kids: [Int] = []
+        for sheet in sheets {
+            let block = descriptionBlockSizeMM(sheet, layout: layout)
+            let w = block.w * ptPerMM, h = block.h * ptPerMM
+            var c = ""
+            for (i, col) in sheet.columns(maxRows: layout.descriptionMaxRows).enumerated() {
+                c += descriptionTable(col, x0: descriptionColumnX(i, cell: cell), yTop: h - m, cell: cell, background: true,
+                                      symbols: layout.descriptionSymbols, color: layout.descriptionColor).0
+            }
+            let body = Data(c.utf8)
+            objects.append(Data("<< /Length \(body.count) >>\nstream\n".utf8) + body + Data("\nendstream".utf8))
+            let stream = objects.count
+            kids.append(add("<< /Type /Page /Parent \(pages) 0 R /MediaBox [0 0 \(n(w)) \(n(h))] /Contents \(stream) 0 R " +
+                            "/Resources << /Font << /F1 \(font) 0 R /F2 \(bold) 0 R >> >> >>"))
+        }
+        objects[pages - 1] = Data("<< /Type /Pages /Kids [\(kids.map { "\($0) 0 R" }.joined(separator: " "))] /Count \(kids.count) >>".utf8)
+        let info = add("<< /Title (\(pdfString(title))) /Producer (\(AppInfo.name)) /Creator (\(AppInfo.name)) >>")
+        var out = Data("%PDF-1.7\n%\u{E2}\u{E3}\u{CF}\u{D3}\n".utf8)
+        var offsets: [Int] = []
+        for (i, body) in objects.enumerated() {
+            offsets.append(out.count)
+            out.append(Data("\(i + 1) 0 obj\n".utf8))
+            out.append(body)
+            out.append(Data("\nendobj\n".utf8))
+        }
+        let xref = out.count
+        var trailer = "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n"
+        for o in offsets { trailer += String(format: "%010d 00000 n \n", o) }
+        trailer += "trailer\n<< /Size \(objects.count + 1) /Root \(catalog) 0 R /Info \(info) 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
+        out.append(Data(trailer.utf8))
+        return out
+    }
+
     /// Description table height (pt) for cell size `cell`.
     static func descriptionTableHeight(_ d: DescriptionSheet, cell: Double) -> Double {
-        Double(d.rows.count + d.headingRowCount + (d.isContinuation ? 0 : 1)) * cell
+        Double(d.rows.count + (d.isContinuation ? 0 : 1)) * cell + headingRows(d, cell: cell).reduce(0) { $0 + $1.height }
+    }
+
+    /// Heading rows above the course line: event title (bold), organizer (bold), classes; aligned per the print layout.
+    /// Text that is too wide wraps onto more lines and the row grows (at least one box high).
+    static func headingRows(_ d: DescriptionSheet, cell: Double)
+        -> [(lines: [String], size: Double, bold: Bool, height: Double, align: CoursePrintLayout.HeadingAlignment)] {
+        guard !d.isContinuation else { return [] }
+        let s = cell / (7 * ptPerMM), width = cell * 8 - 2 * headingInset(cell)
+        return [(d.title, 9 * s, true, d.titleAlignment), (d.organizer, 7.5 * s, true, d.organizerAlignment),
+                (d.classes, 7.5 * s, false, d.classesAlignment)]
+            .filter { !$0.0.isEmpty }
+            .map { text, size, bold, align in
+                let lines = wrap(text, width: width, size: size, bold: bold)
+                return (lines, size, bold, max(cell, Double(lines.count) * size * headingLineSpacing + cell * 0.45), align)
+            }
+    }
+
+    /// x of a line of `textW` aligned in [x0, x0 + boxW] with `inset` on both sides.
+    static func alignedX(_ align: CoursePrintLayout.HeadingAlignment, x0: Double, boxW: Double, inset: Double, textW: Double) -> Double {
+        switch align {
+        case .left: return x0 + inset
+        case .center: return x0 + (boxW - textW) / 2
+        case .right: return x0 + boxW - inset - textW
+        }
+    }
+
+    static let headingLineSpacing = 1.2
+    static func headingInset(_ cell: Double) -> Double { cell * 0.12 }
+
+    /// Word wrap to a width (pt); a single word wider than the line is cut with "...".
+    static func wrap(_ text: String, width: Double, size: Double, bold: Bool) -> [String] {
+        var lines: [String] = []
+        for paragraph in text.components(separatedBy: .newlines) {
+            var line = ""
+            for word in paragraph.split(separator: " ").map(String.init) {
+                let candidate = line.isEmpty ? word : line + " " + word
+                if textWidth(candidate, size: size, bold: bold) <= width || line.isEmpty {
+                    line = candidate
+                } else {
+                    lines.append(line)
+                    line = word
+                }
+            }
+            if !line.isEmpty { lines.append(line) }
+        }
+        return lines.map { fit($0, width: width, size: size, bold: bold) }
     }
 
     /// Distance of the description block from the map area edge when in a corner (mm).
@@ -435,7 +521,22 @@ public enum GeoPDFExporter {
     public static func descriptionBlockSizeMM(_ d: DescriptionSheet, layout: CoursePrintLayout) -> (w: Double, h: Double) {
         let cell = clampedCellMM(layout)
         let cols = d.columns(maxRows: layout.descriptionMaxRows)
-        return (Double(cols.count) * cell * 8, cols.map { descriptionTableHeight($0, cell: cell) }.max() ?? 0)
+        let m = descriptionMargin(cell)
+        let n = Double(cols.count)
+        return (n * (cell * 8 + 2 * m) + (n - 1) * descriptionColumnGap(cell),
+                (cols.map { descriptionTableHeight($0, cell: cell) }.max() ?? 0) + 2 * m)
+    }
+
+    /// White border around each description column on the map (like OCAD): a quarter box (1.5 mm at 6 mm boxes),
+    /// so the frame line stands clear of the map.
+    public static func descriptionMargin(_ cell: Double) -> Double { cell * 0.25 }
+
+    /// Free space (map showing) between the white borders of side-by-side columns: a sixth of a box (1 mm at 6 mm boxes).
+    public static func descriptionColumnGap(_ cell: Double) -> Double { cell / 6 }
+
+    /// Left edge of column `i`'s table from the block's left edge (same unit as `cell`).
+    public static func descriptionColumnX(_ i: Int, cell: Double) -> Double {
+        Double(i) * (cell * 8 + 2 * descriptionMargin(cell) + descriptionColumnGap(cell)) + descriptionMargin(cell)
     }
 
     /// Top-left corner of the description block from the top-left of the map area (mm), inside the map area.
@@ -453,7 +554,7 @@ public enum GeoPDFExporter {
         return o
     }
 
-    static func clampedCellMM(_ layout: CoursePrintLayout) -> Double {
+    public static func clampedCellMM(_ layout: CoursePrintLayout) -> Double {
         min(max(layout.descriptionCellMM, CoursePrintLayout.cellRangeMM.lowerBound), CoursePrintLayout.cellRangeMM.upperBound)
     }
 
@@ -472,7 +573,10 @@ public enum GeoPDFExporter {
         var y = yTop
         var c = "q\n"
         // DeviceCMYK like the map: black 0/0/0/100 (no rich black), purple 35/85/0/0 (IOF Printing and Colour Definitions).
-        if background { c += "0 0 0 0 k \(n(x0)) \(n(yTop - height)) \(n(width)) \(n(height)) re f\n" }
+        if background {
+            let m = descriptionMargin(cell)
+            c += "0 0 0 0 k \(n(x0 - m)) \(n(yTop - height - m)) \(n(width + 2 * m)) \(n(height + 2 * m)) re f\n"
+        }
         let ink = color == .black ? "0 0 0 1" : cmykString(color.hex)
         c += "\(ink) K \(ink) k \(n(thin)) w\n"
         func text(_ str: String, x: Double, y: Double, size: Double, center: Bool = false, maxWidth: Double = 0, font: String = "F1") {
@@ -484,31 +588,32 @@ public enum GeoPDFExporter {
         func thickH(_ y: Double) { c += "\(n(thick)) w \(n(x0)) \(n(y)) m \(n(x0 + width)) \(n(y)) l S \(n(thin)) w\n" }
         func thickV(_ x: Double, _ y: Double, _ h: Double) { c += "\(n(thick)) w \(n(x)) \(n(y)) m \(n(x)) \(n(y + h)) l S \(n(thin)) w\n" }
 
-        if !d.isContinuation, !d.title.isEmpty {
-            y -= cell
-            box(x0, y, width, cell)
-            text(fit(d.title, width: width - 4, size: 9 * s, bold: true), x: x0, y: y + cell * 0.32, size: 9 * s, center: true, maxWidth: width, font: "F2")
-            thickH(y)
-        }
-        if !d.isContinuation, !d.organizer.isEmpty {
-            y -= cell
-            box(x0, y, width, cell)
-            text(fit(d.organizer, width: width - 4, size: 7.5 * s), x: x0, y: y + cell * 0.34, size: 7.5 * s, center: true, maxWidth: width)
-            thickH(y)
-        }
-        if !d.isContinuation, !d.classes.isEmpty {
-            y -= cell
-            box(x0, y, width, cell)
-            text(fit(d.classes, width: width - 4, size: 7.5 * s), x: x0, y: y + cell * 0.34, size: 7.5 * s, center: true, maxWidth: width)
+        for row in headingRows(d, cell: cell) {
+            y -= row.height
+            box(x0, y, width, row.height)
+            // Lines centred vertically in the row (cap height ≈ 0.72 of the font size).
+            let lineH = row.size * headingLineSpacing
+            var baseline = y + row.height / 2 + Double(row.lines.count - 1) * lineH / 2 - row.size * 0.36
+            for line in row.lines {
+                let lx = alignedX(row.align, x0: x0, boxW: width, inset: headingInset(cell), textW: textWidth(line, size: row.size, bold: row.bold))
+                text(line, x: lx, y: baseline, size: row.size, font: row.bold ? "F2" : "F1")
+                baseline -= lineH
+            }
             thickH(y)
         }
         if !d.isContinuation {
             y -= cell
-            box(x0, y, cell * 4, cell); box(x0 + cell * 4, y, cell * 2, cell); box(x0 + cell * 6, y, cell * 2, cell)
-            text(fit(d.courseName, width: cell * 4 - 4, size: 9 * s, bold: true), x: x0 + 3 * s, y: y + cell * 0.32, size: 9 * s, font: "F2")
-            text(d.lengthText, x: x0 + cell * 4, y: y + cell * 0.32, size: 8 * s, center: true, maxWidth: cell * 2)
+            // IOF sample sheet: course A–C | length D–F | climb G–H, so the thick lines continue the C|D and F|G columns.
+            box(x0, y, cell * 3, cell); box(x0 + cell * 3, y, cell * 3, cell); box(x0 + cell * 6, y, cell * 2, cell)
+            // Long names shrink (down to 6 pt at 7 mm boxes) before they are cut off.
+            let nameW = cell * 3 - 6 * s
+            let nameSize = max(6 * s, min(9 * s, 9 * s * nameW / max(textWidth(d.courseName, size: 9 * s, bold: true), 1)))
+            let name = fit(d.courseName, width: nameW, size: nameSize, bold: true)
+            let nameX = alignedX(d.courseNameAlignment, x0: x0, boxW: cell * 3, inset: 3 * s, textW: textWidth(name, size: nameSize, bold: true))
+            text(name, x: nameX, y: y + cell * 0.32, size: nameSize, font: "F2")
+            text(d.lengthText, x: x0 + cell * 3, y: y + cell * 0.32, size: 8 * s, center: true, maxWidth: cell * 3)
             text(d.climbText, x: x0 + cell * 6, y: y + cell * 0.32, size: 8 * s, center: true, maxWidth: cell * 2)
-            thickV(x0 + cell * 4, y, cell); thickV(x0 + cell * 6, y, cell)
+            thickV(x0 + cell * 3, y, cell); thickV(x0 + cell * 6, y, cell)
             thickH(y)
         }
 
@@ -595,10 +700,18 @@ public enum GeoPDFExporter {
     public static let descriptionThinLine = 1.0 / 48
     public static let descriptionThickLine = 1.0 / 20
 
-    /// Helvetica text width (estimate from average character width).
+    /// Helvetica / Helvetica-Bold text width (pt) from the standard AFM widths (ASCII 32–126; others ≈ 556/1000).
     static func textWidth(_ s: String, size: Double, bold: Bool = false) -> Double {
-        Double(s.count) * size * (bold ? 0.58 : 0.52)
+        let table = bold ? helveticaBoldWidths : helveticaWidths
+        let units = s.unicodeScalars.reduce(0) { sum, u in
+            let v = Int(u.value)
+            return sum + ((32...126).contains(v) ? table[v - 32] : 556)
+        }
+        return Double(units) * size / 1000
     }
+
+    private static let helveticaWidths: [Int] = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584]
+    private static let helveticaBoldWidths: [Int] = [278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584]
 
     /// Truncate text to fit the width (pt), with "...".
     static func fit(_ s: String, width: Double, size: Double, bold: Bool = false) -> String {
@@ -627,8 +740,8 @@ public enum GeoPDFExporter {
         let o = descriptionOriginMM(block: block, layout: layout, sheet: req.sheet)
         var c = ""
         for (i, col) in d.columns(maxRows: layout.descriptionMaxRows).enumerated() {
-            let x = box.x0 + (o.x + Double(i) * cellMM * 8) * ptPerMM
-            c += descriptionTable(col, x0: x, yTop: box.y1 - o.y * ptPerMM, cell: cellMM * ptPerMM, background: true,
+            let x = box.x0 + (o.x + descriptionColumnX(i, cell: cellMM)) * ptPerMM
+            c += descriptionTable(col, x0: x, yTop: box.y1 - (o.y + descriptionMargin(cellMM)) * ptPerMM, cell: cellMM * ptPerMM, background: true,
                                   symbols: layout.descriptionSymbols, color: layout.descriptionColor).0
         }
         return c

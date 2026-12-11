@@ -70,6 +70,9 @@ public enum CourseMark: Hashable, Sendable {
     case width(Double?)
     /// Colour level of the following shapes in the IOF colour order (upper / lower purple); nil = back to lower purple.
     case level(CourseLevel?)
+    /// Layout objects (text, shapes, lines in any colour) start (true) / end (false). The on-screen preview draws them
+    /// with normal blending: under its multiply blending white would vanish and colours would mix with the map.
+    case layout(Bool)
 }
 
 /// Where course overprint shapes go in the map's colour order ("IOF Printing and Colour Definitions" Rev 4 §4, p.6):
@@ -106,7 +109,7 @@ public struct CourseOverprint: Hashable, Sendable {
                 return [Point2D(x: c.x - w, y: c.y - h), Point2D(x: c.x + w, y: c.y + h)]
             case let .fill(pts, _): return pts
             case let .image(_, c, w, h): return [Point2D(x: c.x - w / 2, y: c.y - h / 2), Point2D(x: c.x + w / 2, y: c.y + h / 2)]
-            case .color, .font, .width, .level: return []
+            case .color, .font, .width, .level, .layout: return []
             }
         })
     }

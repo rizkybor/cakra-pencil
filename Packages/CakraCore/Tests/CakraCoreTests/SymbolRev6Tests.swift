@@ -239,7 +239,8 @@ final class SymbolRev6Tests: XCTestCase {
         let pdf = String(decoding: GeoPDFExporter.document(GeoPDFRequest(title: "t", frame: frame, sheet: sheet, zone: zone,
                                                                          strokes: [sketch], features: [contour, path])), as: UTF8.self)
         XCTAssertTrue(pdf.contains("0.25 0.75 1 0 K"), "Contour in DeviceCMYK, Rev 4 brown")
-        XCTAssertTrue(pdf.contains("1 0 0 RG"), "Sketch stays RGB")
+        XCTAssertTrue(pdf.contains("0 1 1 0 K"), "Sketch red in DeviceCMYK too (print standard: no RGB)")
+        XCTAssertFalse(pdf.contains(" RG\n") || pdf.contains(" rg\n") || pdf.contains(" rg "), "No RGB colour operators in the PDF")
         XCTAssertTrue(pdf.contains("[2.835 0.709 2.835 2.268] 0 d"), "507 pairs of dashes")
         let xml = OmapWriter.document(VectorExportRequest(baseName: "t", frame: frame, sheet: sheet, zone: zone, strokes: [], features: [contour, path]))
         XCTAssertTrue(xml.contains("c=\"0.250\" m=\"0.750\" y=\"1.000\" k=\"0.000\""), "OOM colour with the spec CMYK")

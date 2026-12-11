@@ -41,6 +41,8 @@ public enum CourseOverprintRenderer {
                 ctx.setLineWidth(max((w ?? o.lineWidthM) * unitsPerMeter, minLineWidth))
             case .level:
                 break
+            case let .layout(on):
+                ctx.setBlendMode(on ? .normal : blendMode)
             case let .circle(center, r):
                 let c = point(center), rr = r * unitsPerMeter
                 ctx.strokeEllipse(in: CGRect(x: c.x - rr, y: c.y - rr, width: rr * 2, height: rr * 2))
