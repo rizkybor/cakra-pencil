@@ -209,6 +209,20 @@ public struct CourseOverprint: Hashable, Sendable {
             }
         }
 
+        // Number placement looks at the legs of every normal course, so a control's number sits in the same
+        // spot on all courses (and in the "All controls" view), like a shared control in OCAD / Purple Pen.
+        var numberDirections: [UUID: [Double]] = [:]
+        let byID = Dictionary(uniqueKeysWithValues: set.controls.map { ($0.id, $0) })
+        var seenLegs = Set<[UUID]>()
+        for k in set.courses + [course].compactMap({ $0 }) where k.kind == .normal {
+            let pts = k.controlIDs.compactMap { byID[$0] }
+            for (a, b) in zip(pts, pts.dropFirst()) where a.id != b.id && seenLegs.insert([a.id, b.id]).inserted {
+                let ang = atan2(b.position.y - a.position.y, b.position.x - a.position.x)
+                numberDirections[a.id, default: []].append(ang)
+                numberDirections[b.id, default: []].append(ang + .pi)
+            }
+        }
+
         // Number: outside the circle, in the direction farthest from the legs (starting north-east).
         // `numberHeightMM` is the font size; text marks carry the digit height.
         let h = m(st.numberHeightMM * CourseStyle.digitHeightPerFontSize)
@@ -216,7 +230,7 @@ public struct CourseOverprint: Hashable, Sendable {
         marks.append(.level(sheet.mapStandard == .isom ? .lower : .upper))
         for c in set.controls where labels[c.id] != nil {
             let text = labels[c.id]!
-            let used = directions[c.id] ?? []
+            let used = numberDirections[c.id] ?? []
             let candidates = (0..<8).map { Double.pi / 4 - Double($0) * .pi / 4 }
             func clearance(_ a: Double) -> Double {
                 used.map { abs(atan2(sin($0 - a), cos($0 - a))) }.min() ?? .pi
