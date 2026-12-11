@@ -567,7 +567,7 @@ final class CourseOverlay: NSObject, MKOverlay {
                 case let .fill(pts, op): return .fill(pts.map(mp), opacity: op)
                 case let .image(n, c, w, h): return .image(n, center: mp(c), widthM: w / mpp, heightM: h / mpp)
                 case let .width(w): return .width(w.map { $0 / mpp })
-                case .color, .font, .level, .layout: return mark
+                case .color, .font, .textAlign, .level, .layout: return mark
                 }
             }
             next.overprint = CourseOverprint(marks: marks, lineWidthM: overprint.lineWidthM / mpp, colorHex: overprint.colorHex)

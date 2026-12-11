@@ -514,3 +514,69 @@ final class DescriptionOnlyPDFAndAlignmentTests: XCTestCase {
         XCTAssertEqual(GeoPDFExporter.textWidth("m", size: 10, bold: true), 8.89, accuracy: 1e-9)
     }
 }
+
+final class SecondFeatureTextTests: XCTestCase {
+    func testBetweenCrossingJunctionAndFreeSecondFeature() {
+        // IOF 2024 examples: two features in D and E.
+        XCTAssertEqual(ControlDescription(feature: "5.11", appearance: "5.11", location: "12.14").text, "Between buildings")
+        XCTAssertEqual(ControlDescription(feature: "4.5", appearance: "4.5", location: "12.14").text, "Between thickets")
+        XCTAssertEqual(ControlDescription(feature: "2.4", appearance: "1.10", location: "12.14").text, "Between boulder and knoll")
+        XCTAssertEqual(ControlDescription(feature: "5.21", appearance: "5.21", location: "12.14").text, "Between canopies")
+        XCTAssertEqual(ControlDescription(feature: "5.1", appearance: "5.9", dimension: "10.2").text, "Road, fence junction")
+        XCTAssertTrue(ControlDescription(feature: "5.11", appearance: "5.11", location: "12.14").secondFeatureFollowsIOF)
+        XCTAssertTrue(ControlDescription(feature: "5.1", dimension: "10.1").allowsSecondFeature)
+        XCTAssertFalse(ControlDescription(feature: "5.12").allowsSecondFeature, "Only with between, crossing, junction")
+        // Left over after G / F changed: flagged in the editor, the text still names both.
+        let paved = ControlDescription(feature: "5.12", appearance: "4.9")
+        XCTAssertEqual(paved.text, "Paved area, prominent tree")
+        XCTAssertFalse(paved.secondFeatureFollowsIOF)
+        // Appearance symbols are unchanged.
+        XCTAssertNil(ControlDescription(feature: "2.4", appearance: "8.1").secondFeature)
+        XCTAssertEqual(ControlDescription(which: "0.1N", feature: "2.4", appearance: "8.1").text, "Northern low boulder")
+        XCTAssertEqual(ControlDescription.plural("firm ground in marsh"), "firm grounds in marsh")
+        XCTAssertEqual(ControlDescription.plural("marsh"), "marshes")
+        // The second feature draws its pictogram in column E.
+        XCTAssertNotNil(IOFPictogram.shapes(ControlDescription(feature: "5.12", appearance: "4.9").appearance))
+    }
+}
+
+final class CourseTextLayoutTests: XCTestCase {
+    func testAlignmentAndLineHeight() {
+        let sheet = SheetSpec()
+        var item = CourseItem(kind: .text, points: [Point2D(x: 1000, y: 2000)], text: "Wide first line\nAb", textHeightMM: 2)
+        func texts(_ i: CourseItem) -> [(String, Point2D)] {
+            i.marks(sheet: sheet).compactMap { if case let .text(t, c, _) = $0 { return (t, c) } else { return nil } }
+        }
+        // Default: centred, 1.25 × letter height.
+        let h = sheet.groundMeters(forPaperMM: 2)
+        var t = texts(item)
+        XCTAssertEqual(t[0].1.x, 1000, accuracy: 1e-9)
+        XCTAssertEqual(t[1].1.x, 1000, accuracy: 1e-9)
+        XCTAssertEqual(t[0].1.y - t[1].1.y, h * 1.25, accuracy: 1e-9)
+        XCTAssertFalse(item.marks(sheet: sheet).contains(.textAlign(.left)))
+        // Left: every line starts at the block's left edge; block stays centred on the point.
+        item.textAlignment = .left
+        item.lineSpacing = 2
+        t = texts(item)
+        let width = GeoPDFExporter.textWidth("Wide first line", size: h / 0.72)
+        XCTAssertEqual(t[0].1.x, 1000 - width / 2, accuracy: 1e-6)
+        XCTAssertEqual(t[1].1.x, t[0].1.x, accuracy: 1e-9)
+        XCTAssertEqual(t[0].1.y - t[1].1.y, h * 2, accuracy: 1e-9)
+        XCTAssertEqual((t[0].1.y + t[1].1.y) / 2, 2000, accuracy: 1e-9, "Block centred vertically")
+        XCTAssertTrue(item.marks(sheet: sheet).contains(.textAlign(.left)))
+        XCTAssertEqual(item.boxSizeM(sheet: sheet).h, h * 2 + h * 1.25, accuracy: 1e-9)
+        // Right: lines end at the right edge; the PDF starts the short line further right.
+        item.textAlignment = .right
+        t = texts(item)
+        XCTAssertEqual(t[0].1.x, 1000 + width / 2, accuracy: 1e-6)
+        let o = CourseOverprint(marks: item.marks(sheet: sheet), lineWidthM: 1, colorHex: "#A626FF")
+        let pdf = GeoPDFExporter.overprintContent(o, pt: { "\($0.x) \($0.y)" }, k: 1, cmyk: { _ in "0 0 0 1" })
+        let xs = pdf.split(separator: "\n").filter { $0.contains(" Tj ET") }.compactMap { line -> Double? in
+            let parts = line.split(separator: " "); guard let i = parts.firstIndex(of: "Tf") else { return nil }; return Double(parts[i + 1])
+        }
+        XCTAssertEqual(xs.count, 2)
+        XCTAssertGreaterThan(xs[1], xs[0] + 1, "Short line starts further right")
+        // Old data (no fields) decodes as centred, 1.25.
+        XCTAssertEqual(CourseItem(kind: .text, points: [], text: "x").effectiveLineSpacing, 1.25)
+    }
+}

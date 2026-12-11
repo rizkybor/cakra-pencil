@@ -1579,7 +1579,21 @@ private struct ControlEditor: View {
                     rowDivider
                     columnRow(.d, value: c.description.feature) { v in model.updateControl(controlID) { $0.description.feature = v } }
                     rowDivider
-                    columnRow(.e, value: c.description.appearance) { v in model.updateControl(controlID) { $0.description.appearance = v } }
+                    // Second feature (column D symbols) only with Between, Crossing or Junction, as IOF 2024 asks.
+                    columnRow(.e, value: c.description.appearance, secondFeatures: c.description.allowsSecondFeature) { v in
+                        model.updateControl(controlID) { $0.description.appearance = v }
+                    }
+                    if !c.description.secondFeatureFollowsIOF {
+                        // Left over after G / F changed: IOF 2024 needs Between, Crossing or Junction for it.
+                        Label("A second feature in column E needs Between (12.14) in G, or Crossing (10.1) / Junction (10.2) in F (IOF 2024). Choose one of them or clear column E.",
+                              systemImage: "exclamationmark.triangle")
+                            .font(.system(size: CP.fs(12)))
+                            .foregroundStyle(CP.butter.strong)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.leading, 30)
+                            .padding(.bottom, CP.Space.s)
+                            .accessibilityIdentifier("secondFeatureHint")
+                    }
                     rowDivider
                     HStack(spacing: CP.Space.s) {
                         columnTitle("F", "Dimensions")
@@ -1663,9 +1677,23 @@ private struct ControlEditor: View {
 
     /// One IOF column: title on the left, the chosen symbol (menu) on the right. Column D is grouped as in the IOF spec.
     /// Legacy (2018) values still show; column G shows the chosen direction.
-    private func columnRow(_ column: IOFSymbol.Column, value: String?, title: String? = nil, set: @escaping (String?) -> Void) -> some View {
+    /// `secondFeatures`: column E also lists every column D symbol as a second feature (between, crossing, junction).
+    private func columnRow(_ column: IOFSymbol.Column, value: String?, title: String? = nil, secondFeatures: Bool = false,
+                           set: @escaping (String?) -> Void) -> some View {
         // Indoor maps (ISInOM) list the indoor features (pillar, toilet, table …) first; other maps last.
-        let symbols = IOFSymbols.pickerSymbols(in: column, indoor: model.project.sheet.isIndoor)
+        let indoor = model.project.sheet.isIndoor
+        let own = IOFSymbols.pickerSymbols(in: column, indoor: indoor)
+        let extra = secondFeatures ? IOFSymbols.pickerSymbols(in: .d, indoor: indoor).map { sym -> IOFSymbol in
+            var s = sym
+            s.group = "Second feature · " + (sym.group ?? "Features")
+            return s
+        } : []
+        // With the second features below, the column's own symbols get a header too.
+        let symbols = (secondFeatures ? own.map { sym -> IOFSymbol in
+            var s = sym
+            s.group = s.group ?? column.title
+            return s
+        } : own) + extra
         let groups = Array(NSOrderedSet(array: symbols.map { $0.group ?? "" })) as? [String] ?? [""]
         let name = title ?? column.title
         let pickedID = value.map { column == .g ? IOFSymbols.splitDirection($0).base : $0 }
@@ -1679,7 +1707,7 @@ private struct ControlEditor: View {
                                     image: IOFSymbolView.image(sym.id) ?? Image(systemName: "questionmark.square.dashed"),
                                     checked: sym.id == pickedID, section: g.isEmpty ? nil : g) { set(sym.id) }
                 }
-            }, width: 320) {
+            }, width: 320, gridKey: "controlDescriptionSymbols") {
                 HStack(spacing: 6) {
                     if let chosen, let img = IOFSymbolView.image(chosen.id) {
                         img.resizable().scaledToFit().frame(width: 18, height: 18)
@@ -2387,8 +2415,38 @@ private struct CourseItemEditor: View {
                     .accessibilityIdentifier("courseItemText")
                 let lines = text.split(separator: "\n", omittingEmptySubsequences: false).count
                 if lines > 1 {
-                    Text("\(lines) lines · centred, 1.25 × letter height apart").font(.system(size: CP.fs(11))).foregroundStyle(CP.inkMuted)
+                    Text("\(lines) lines · \(item.effectiveTextAlignment.label.lowercased())-aligned, \(Fmt.number(item.effectiveLineSpacing, decimals: 2)) × letter height apart")
+                        .font(.system(size: CP.fs(11))).foregroundStyle(CP.inkMuted)
                 }
+                HStack(spacing: CP.Space.s) {
+                    Text("Alignment")
+                    Spacer()
+                    Segmented("Alignment", selection: Binding(get: { item.effectiveTextAlignment }, set: { v in
+                        model.updateCourseItem(item.id) { $0.textAlignment = v == .center ? nil : v }
+                    }), CoursePrintLayout.HeadingAlignment.allCases.map {
+                        .init($0, $0.label, icon: $0 == .left ? "text.alignleft" : $0 == .center ? "text.aligncenter" : "text.alignright",
+                              iconOnly: true)
+                    })
+                    .frame(width: 150)
+                    .accessibilityIdentifier("courseTextAlignment")
+                }
+                Stepper(value: Binding(get: { item.effectiveLineSpacing }, set: { v in
+                    model.updateCourseItem(item.id) {
+                        let r = (v * 100).rounded() / 100
+                        $0.lineSpacing = abs(r - CourseItem.defaultLineSpacing) < 0.001 ? nil : r
+                    }
+                }), in: CourseItem.lineSpacingRange, step: 0.05) {
+                    HStack {
+                        Text("Line height")
+                        Spacer()
+                        Text(verbatim: "\(Fmt.number(item.effectiveLineSpacing, decimals: 2)) ×")
+                            .font(CP.mono(13))
+                    }
+                }
+                .accessibilityLabel("Line height")
+                .accessibilityValue("\(Fmt.number(item.effectiveLineSpacing, decimals: 2)) times the letter height")
+                .accessibilityIdentifier("courseTextLineHeight")
+                .help("Distance between lines as a multiple of the letter height (default 1.25 ×)")
                 Stepper(value: Binding(get: { item.effectiveTextHeightMM },
                                        set: { v in model.updateCourseItem(item.id) { $0.textHeightMM = v } }),
                         in: CourseItem.textHeightRangeMM, step: 0.5) {

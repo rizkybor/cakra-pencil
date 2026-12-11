@@ -101,4 +101,54 @@ final class CourseDescriptions2024UITests: XCTestCase {
         let pdf = XCTAttachment(screenshot: app.screenshot()); pdf.name = "descriptions-preview-2024"; pdf.lifetime = .keepAlways; add(pdf)
         app.navigationBars.buttons["Close"].firstMatch.tap()
     }
+
+    /// Symbol menus of the control editor: List (code, name, icon) and Grid (icons only); the choice is remembered.
+    func testSymbolMenuGridView() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-cp-open-project", "Uji Vektor"]
+        app.launchArguments += ["-cp-no-splash", "-cp-restore-fixtures"]; app.launch()
+        let open = app.buttons["Open Course Settings"]
+        guard open.waitForExistence(timeout: 15) else {
+            let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "no-course-button"; shot.lifetime = .keepAlways; add(shot)
+            throw XCTSkip("Uji Vektor's area is not locked yet")
+        }
+        wait(for: [expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: open)], timeout: 10)
+        Thread.sleep(forTimeInterval: 1.5)
+        open.tap()
+        if !app.staticTexts["Course Settings"].waitForExistence(timeout: 4) { open.tap() }
+        app.buttons["courseTab-Descriptions"].tap()
+        let courseA = app.segmentedControls.buttons["A"]
+        guard courseA.waitForExistence(timeout: 5) else { throw XCTSkip("Fixture course A missing") }
+        courseA.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Row 1 33'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+
+        let menu = app.buttons["D · Feature"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        let mode = app.segmentedControls["menuViewMode"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 5), "List / Grid switch")
+        mode.buttons["Grid"].tap()
+        let hill = app.buttons["1.9  Hill"].firstMatch
+        XCTAssertTrue(hill.waitForExistence(timeout: 5), "Grid tile with the symbol name as label")
+        XCTAssertFalse(app.staticTexts["1.9  Hill"].exists, "Grid shows icons only")
+        // Touch and hold: the code and name appear above the grid, nothing is picked.
+        hill.press(forDuration: 0.8)
+        XCTAssertTrue(app.staticTexts["menuGridName"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.staticTexts["menuGridName"].label, "1.9  Hill")
+        XCTAssertTrue(hill.exists, "Long press keeps the menu open")
+        let grid = XCTAttachment(screenshot: app.screenshot()); grid.name = "symbol-menu-grid"; grid.lifetime = .keepAlways; add(grid)
+        hill.tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(app.buttons["D · Feature"].value as? String == "1.9 Hill", "Picked from the grid")
+
+        // Reopened: still Grid; back to List shows names again.
+        app.buttons["D · Feature"].tap()
+        XCTAssertTrue(app.segmentedControls["menuViewMode"].buttons["Grid"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.segmentedControls["menuViewMode"].buttons["Grid"].isSelected, "Grid remembered")
+        app.segmentedControls["menuViewMode"].buttons["List"].tap()
+        XCTAssertTrue(app.buttons["1.9  Hill"].firstMatch.waitForExistence(timeout: 5))
+        let list = XCTAttachment(screenshot: app.screenshot()); list.name = "symbol-menu-list"; list.lifetime = .keepAlways; add(list)
+    }
 }
