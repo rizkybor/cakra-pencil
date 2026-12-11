@@ -89,9 +89,7 @@ extension WorkspaceModel {
 
     /// During a drag: all selected objects (original shapes `originals`) are moved by `d`, without undo.
     func moveSelectionLive(_ originals: [Feature], by d: Point2D) {
-        for o in originals where !o.isLocked {
-            updateFeatureLive(o.moved(by: d))
-        }
+        updateFeaturesLive(originals.filter { !$0.isLocked }.map { $0.moved(by: d) })
     }
 
     // MARK: Duplicate / delete
