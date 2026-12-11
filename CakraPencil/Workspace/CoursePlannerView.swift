@@ -122,7 +122,7 @@ struct CoursePlannerView: View {
         }
         #endif
         .sheet(isPresented: $showingPreview) {
-            CoursePreviewSheet(model: model)
+            CoursePreviewSheet(model: model).modifier(LargePreviewSheet())
         }
         .fileImporter(isPresented: $model.showsCourseImporter, allowedContentTypes: [.cakraProject] + LayerPanel.mapFileTypes) { result in
             if case let .success(url) = result { Task { await model.importCourseFile(from: url) } }
@@ -432,6 +432,7 @@ struct CoursePlannerPanel: View {
     /// Stable binding (not a new `.constant` each render) so the List doesn't reload every row.
     /// Rows picked in the control order (Edit), removed together.
     @State private var picked = Set<Int>()
+    @State private var descriptionShare: ExportSheet.ShareItems?
 
     private var set: CourseSet { model.courseSet }
 
@@ -825,6 +826,23 @@ struct CoursePlannerPanel: View {
         .accessibilityLabel("\(title), \(Int((value * 100).rounded())) percent")
     }
 
+    /// Descriptions-only PDF at print size (one page per course), shared like the other exports.
+    private func exportDescriptions(_ courses: [Course?]) {
+        let layout = set.effectivePrintLayout
+        let sheets = courses.map { DescriptionSheet(set, course: $0) }
+        let data = GeoPDFExporter.descriptionsDocument(sheets, layout: layout, title: set.eventTitle.isEmpty ? model.project.name : set.eventTitle)
+        let suffix = courses.count == 1 ? safeFileName(courses[0]?.name ?? "All controls") : "All courses"
+        let dir = TempExports.newDirectory()
+        let url = dir.appendingPathComponent("\(safeFileName(model.project.name))_Descriptions_\(suffix).pdf")
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try data.write(to: url)
+            descriptionShare = ExportSheet.ShareItems(urls: [url])
+        } catch {
+            model.notice = "Couldn't write PDF: \(error.localizedDescription)"
+        }
+    }
+
     // MARK: Descriptions tab
 
     private var descriptionsTab: some View {
@@ -868,6 +886,21 @@ struct CoursePlannerPanel: View {
                         .buttonStyle(PrimaryButtonStyle(compact: true))
                         .help("Export the competition map PDF with control descriptions")
                     }
+                    // Descriptions only, at print size (page = the description block), to print small and cut out.
+                    SolidMenu(items: [
+                        .action("\(course?.name ?? "All controls") only", icon: "doc") { exportDescriptions([course]) },
+                        .action("All courses (one page each)", icon: "doc.on.doc", disabled: set.courses.isEmpty) {
+                            exportDescriptions(set.courses.map { Optional($0) })
+                        },
+                    ], width: 300, plain: false) {
+                        Label("Descriptions only PDF…", systemImage: "list.number")
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(SecondaryButtonStyle(compact: true))
+                    .accessibilityIdentifier("descriptionsOnlyPDF")
+                    .help("Export only the control descriptions, at print size (box size from Print layout)")
+                    .sheet(item: $descriptionShare) { ActivityView(items: $0.urls) }
                     if let course {
                         Divider().overlay(CP.line).padding(.vertical, CP.Space.xs)
                         DescriptionCourseSection(model: model, course: course)
@@ -1188,20 +1221,25 @@ struct DescriptionSheetView: View {
     var body: some View {
         let cell: CGFloat = 42
         VStack(spacing: 0) {
-            if !sheet.title.isEmpty {
-                Text(sheet.title).font(.system(size: CP.fs(14), weight: .semibold)).multilineTextAlignment(.center).lineLimit(2)
-                    .minimumScaleFactor(0.7).padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .center).frame(height: cell)
+            // Same as the printout: title and organizer bold, all heading lines left-aligned, long text wraps (row grows).
+            ForEach(Array([(sheet.title, CP.fs(14), true, sheet.titleAlignment), (sheet.organizer, CP.fs(13), true, sheet.organizerAlignment),
+                           (sheet.classes, CP.fs(13), false, sheet.classesAlignment)]
+                .filter { !$0.0.isEmpty }.enumerated()), id: \.offset) { _, h in
+                Text(h.0).font(.system(size: h.1, weight: h.2 ? .semibold : .regular)).multilineTextAlignment(Self.textAlignment(h.3))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 6).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: cell, alignment: Self.alignment(h.3))
                     .overlay(alignment: .bottom) { line(2.5) }
             }
-            ForEach([sheet.organizer, sheet.classes].filter { !$0.isEmpty }, id: \.self) { t in
-                Text(t).font(.system(size: CP.fs(13))).multilineTextAlignment(.center).lineLimit(1).minimumScaleFactor(0.7)
-                    .padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .center).frame(height: cell)
-                    .overlay(alignment: .bottom) { line(2.5) }
-            }
-            HStack(spacing: 0) {
-                Text(sheet.courseName).font(.system(size: CP.fs(14), weight: .semibold)).padding(.leading, 6).frame(maxWidth: .infinity, alignment: .leading)
-                Text(sheet.lengthText).font(CP.mono(13)).frame(width: cell * 1.8).overlay(alignment: .leading) { vline(2.5) }
-                Text(sheet.climbText).font(CP.mono(13)).frame(width: cell * 1.6).overlay(alignment: .leading) { vline(2.5) }
+            // Course A–C | length D–F | climb G–H: the thick lines continue the C|D and F|G columns (IOF sample sheet).
+            GeometryReader { g in
+                let u = g.size.width / 8
+                HStack(spacing: 0) {
+                    Text(sheet.courseName).font(.system(size: CP.fs(14), weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                        .padding(.horizontal, 6).frame(width: u * 3, alignment: Self.alignment(sheet.courseNameAlignment))
+                    Text(sheet.lengthText).font(CP.mono(13)).frame(width: u * 3).overlay(alignment: .leading) { vline(2.5) }
+                    Text(sheet.climbText).font(CP.mono(13)).frame(width: u * 2).overlay(alignment: .leading) { vline(2.5) }
+                }
+                .frame(maxHeight: .infinity)
             }
             .frame(height: cell)
             .overlay(alignment: .bottom) { line(2.5) }
@@ -1253,6 +1291,22 @@ struct DescriptionSheetView: View {
         .foregroundStyle(ink)
         .background(Color.white.opacity(0.0001))
         .overlay(Rectangle().strokeBorder(ink, lineWidth: 2.5))
+    }
+
+    static func alignment(_ a: CoursePrintLayout.HeadingAlignment) -> Alignment {
+        switch a {
+        case .left: return .leading
+        case .center: return .center
+        case .right: return .trailing
+        }
+    }
+
+    static func textAlignment(_ a: CoursePrintLayout.HeadingAlignment) -> TextAlignment {
+        switch a {
+        case .left: return .leading
+        case .center: return .center
+        case .right: return .trailing
+        }
     }
 
     /// Columns C–H; thick lines after C and F like the IOF sheet.
@@ -1697,6 +1751,26 @@ struct PageSizedSheet: ViewModifier {
     }
 }
 
+/// Large preview sheet: Mac ≈ 92% of the window; iPad the page-sized sheet (iOS 18+).
+struct LargePreviewSheet: ViewModifier {
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        let size = Self.windowSize
+        let sized = content.frame(minWidth: max(720, size.width * 0.92), minHeight: max(560, size.height * 0.92))
+        if #available(macCatalyst 18.0, *) { sized.presentationSizing(.fitted) } else { sized }
+        #else
+        if #available(iOS 18.0, *) { content.presentationSizing(.page) } else { content }
+        #endif
+    }
+
+    /// Size of the key window (points); falls back to a laptop-sized window.
+    static var windowSize: CGSize {
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }
+        return window?.bounds.size ?? CGSize(width: 1280, height: 800)
+    }
+}
+
 // MARK: - Selected control size (status bar)
 
 /// − 100% + for the selected control; tap the percentage = back to the IOF standard.
@@ -2028,6 +2102,37 @@ private struct DescriptionCourseSection: View {
 
 // MARK: - Print layout
 
+/// Left / center / right for each heading text of the description sheet (title, organizer, classes, course name).
+private struct HeadingAlignmentRows: View {
+    @ObservedObject var model: WorkspaceModel
+    let layout: CoursePrintLayout
+
+    var body: some View {
+        let rows: [(String, String, WritableKeyPath<CoursePrintLayout, CoursePrintLayout.HeadingAlignment>)] = [
+            ("Event title", "alignTitle", \.titleAlignment),
+            ("Organizer", "alignOrganizer", \.organizerAlignment),
+            ("Classes", "alignClasses", \.classesAlignment),
+            ("Course name", "alignCourseName", \.courseNameAlignment),
+        ]
+        VStack(alignment: .leading, spacing: CP.Space.xs) {
+            Text("Text alignment").font(.system(size: CP.fs(13))).foregroundStyle(CP.inkMuted)
+            ForEach(rows, id: \.1) { title, id, key in
+                HStack {
+                    Text(title)
+                    Spacer()
+                    Segmented(title, selection: Binding(get: { layout[keyPath: key] }, set: { v in model.updatePrintLayout { $0[keyPath: key] = v } }),
+                              CoursePrintLayout.HeadingAlignment.allCases.map {
+                                  .init($0, $0.label, icon: $0 == .left ? "text.alignleft" : $0 == .center ? "text.aligncenter" : "text.alignright",
+                                        iconOnly: true)
+                              })
+                    .frame(width: 150)
+                    .accessibilityIdentifier(id)
+                }
+            }
+        }
+    }
+}
+
 /// One-page competition map settings: description position + size, title, north arrow, scale bar.
 private struct PrintLayoutSection: View {
     @ObservedObject var model: WorkspaceModel
@@ -2044,6 +2149,7 @@ private struct PrintLayoutSection: View {
             Segmented("Description color", selection: Binding(get: { l.descriptionColor }, set: { v in model.updatePrintLayout { $0.descriptionColor = v } }),
                       CoursePrintLayout.DescriptionColor.allCases.map { .init($0, $0 == .black ? "Black" : "Purple (like controls)") })
             .accessibilityIdentifier("descriptionColor")
+            HeadingAlignmentRows(model: model, layout: l)
             if l.descriptionOnMap {
                 Stepper(value: Binding(get: { l.descriptionCellMM }, set: { v in model.updatePrintLayout { $0.descriptionCellMM = v } }),
                         in: CoursePrintLayout.cellRangeMM, step: 0.5) {
@@ -2203,18 +2309,19 @@ private struct DescriptionPositionEditor: View {
                     ProgressView().frame(width: width, height: height)
                 }
                 Rectangle().strokeBorder(CP.line).frame(width: width, height: height)
-                ZStack {
-                    // White like the printed descriptions, see-through so the map under it stays visible while placing.
-                    Rectangle().fill(Color.white.opacity(0.55))
-                    Rectangle().fill(Color(hexString: "#A626FF").opacity(0.18))
-                    Rectangle().strokeBorder(Color(hexString: "#A626FF"), lineWidth: 1.5)
-                    HStack(spacing: 0) {
-                        ForEach(0..<columns, id: \.self) { i in
-                            if i > 0 { Rectangle().fill(Color(hexString: "#A626FF")).frame(width: 1) }
-                            Spacer(minLength: 0)
+                // One box per column with the free gap between them, as printed. White like the printed descriptions,
+                // see-through so the map under it stays visible while placing.
+                HStack(alignment: .top, spacing: GeoPDFExporter.descriptionColumnGap(GeoPDFExporter.clampedCellMM(layout)) * k) {
+                    ForEach(0..<columns, id: \.self) { _ in
+                        ZStack {
+                            Rectangle().fill(Color.white.opacity(0.55))
+                            Rectangle().fill(Color(hexString: "#A626FF").opacity(0.18))
+                            Rectangle().strokeBorder(Color(hexString: "#A626FF"), lineWidth: 1.5)
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
+                .contentShape(Rectangle())
                 .frame(width: block.w * k, height: block.h * k)
                 .offset(x: origin.x * k + drag.width, y: origin.y * k + drag.height)
                 .gesture(DragGesture()
@@ -2256,13 +2363,31 @@ private struct CourseItemEditor: View {
         VStack(alignment: .leading, spacing: CP.Space.s) {
             switch item.kind {
             case .text:
-                TextField("Text (e.g. place name, post number)", text: $text, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .lineLimit(1...4)
+                // Text box: Return starts a new line (each line is printed centred under the previous one); saved when
+                // the box loses focus, on Done, or when another object is picked.
+                TextEditor(text: $text)
+                    .font(.system(size: CP.fs(14)))
+                    .scrollContentBackground(.hidden)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 2)
+                    .frame(minHeight: 96, maxHeight: 220)
+                    .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(editing ? Color(hexString: "#A626FF").opacity(0.6) : CP.line))
+                    .overlay(alignment: .topLeading) {
+                        if text.isEmpty {
+                            Text("Text (e.g. place name, post number). Return = new line.")
+                                .font(.system(size: CP.fs(14))).foregroundStyle(CP.inkMuted)
+                                .padding(.horizontal, 9).padding(.vertical, 10)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .focused($editing)
-                    .onSubmit(commit)
                     .onChange(of: editing) { _, now in if !now { commit() } }
                     .accessibilityIdentifier("courseItemText")
+                let lines = text.split(separator: "\n", omittingEmptySubsequences: false).count
+                if lines > 1 {
+                    Text("\(lines) lines · centred, 1.25 × letter height apart").font(.system(size: CP.fs(11))).foregroundStyle(CP.inkMuted)
+                }
                 Stepper(value: Binding(get: { item.effectiveTextHeightMM },
                                        set: { v in model.updateCourseItem(item.id) { $0.textHeightMM = v } }),
                         in: CourseItem.textHeightRangeMM, step: 0.5) {
@@ -2315,7 +2440,8 @@ private struct CourseItemEditor: View {
                 Text(item.kind.placement == .tap ? "IOF course symbol. Drag it to move." : "IOF course symbol, sized for the map scale (\(model.project.sheet.mapStandard.label)).")
                     .font(.system(size: CP.fs(12))).foregroundStyle(CP.inkMuted)
             }
-            if item.kind != .image {
+            // IOF course symbols stay IOF purple (course overprint standard); layout objects take any colour.
+            if item.kind != .image, !item.kind.isIOFSymbol {
                 CourseItemColorRow(model: model, item: item)
             }
             CourseItemScopeRow(model: model, item: item)

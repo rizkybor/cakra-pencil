@@ -55,6 +55,11 @@ public struct DescriptionSheet: Hashable, Sendable {
     public var organizer = ""
     /// Classes line (optional, below the title/organizer), e.g. "M45 M50 W21"; empty = not printed.
     public var classes = ""
+    /// Heading text alignment (from the course set's print layout).
+    public var titleAlignment = CoursePrintLayout.HeadingAlignment.left
+    public var organizerAlignment = CoursePrintLayout.HeadingAlignment.left
+    public var classesAlignment = CoursePrintLayout.HeadingAlignment.left
+    public var courseNameAlignment = CoursePrintLayout.HeadingAlignment.left
     public var courseName: String
     public var lengthText: String
     public var climbText: String
@@ -109,8 +114,11 @@ public struct DescriptionSheet: Hashable, Sendable {
             } else if rows[i].kind == .control {
                 n += 1
                 if n % 3 == 0 { rows[i].thickBelow = true }
+            } else if rows[i].kind == .finish {
+                // The finish row (16.x) is a special instruction: thick line above it.
+                if i > 0 { rows[i - 1].thickBelow = true }
             } else if rows[i].kind == .start {
-                // IOF sample sheet: a thick line closes the start (and 14.1) rows above the first control.
+                // IOF 2024 sample sheet: a thick line closes the start row above the first control.
                 rows[i].thickBelow = true
             }
         }
@@ -121,6 +129,11 @@ public struct DescriptionSheet: Hashable, Sendable {
     public init(_ set: CourseSet, course: Course?) {
         title = set.eventTitle
         organizer = set.organizer?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let layout = set.effectivePrintLayout
+        titleAlignment = layout.titleAlignment
+        organizerAlignment = layout.organizerAlignment
+        classesAlignment = layout.classesAlignment
+        courseNameAlignment = layout.courseNameAlignment
         guard let course else {
             courseName = "All controls"
             lengthText = ""

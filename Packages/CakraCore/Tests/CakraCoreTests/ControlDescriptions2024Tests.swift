@@ -156,7 +156,8 @@ final class ControlDescriptions2024Tests: XCTestCase {
         XCTAssertEqual(d.rows[10].text, "Mandatory crossing point", "No length for 15.3")
         XCTAssertEqual(d.rows.last?.finishRoute, .taped)
         XCTAssertEqual(d.rows.last?.text, "250 m from last control to finish, follow taped route")
-        // Thick: below 14.1 and the start (IOF sample sheet), both sides of each special instruction, after every 3rd control.
+        // Thick: below 14.1 and the start (IOF sample sheet), both sides of each special instruction, after every 3rd control,
+        // above the finish.
         let thick = d.rows.indices.filter { d.rows[$0].thickBelow }
         XCTAssertEqual(thick, [0, 1, 3, 4, 5, 6, 7, 9, 10])
         XCTAssertNil(d.rows[0].controlIndex)
@@ -183,7 +184,7 @@ final class ControlDescriptions2024Tests: XCTestCase {
         let (set, c) = course()
         XCTAssertEqual(c.effectiveFinishRoute, .navigate, "Default 16.3")
         let d = DescriptionSheet(set, course: c)
-        XCTAssertEqual(d.rows.indices.filter { d.rows[$0].thickBelow }, [0, 3, 6])
+        XCTAssertEqual(d.rows.indices.filter { d.rows[$0].thickBelow }, [0, 3, 6], "Below the start and after every 3rd control")
         XCTAssertEqual(DescriptionSheet.climbText(212), "210 m")
         XCTAssertEqual(DescriptionSheet.climbText(2), "0 m")
         XCTAssertEqual(DescriptionSheet.climbText(nil), "")
@@ -342,5 +343,140 @@ final class CourseItemLayerAndBorderTests: XCTestCase {
         let again = CourseOverprint.make(set, course: set.courses[0], sheet: sheet).marks
         XCTAssertLessThan(again.firstIndex { if case .image = $0 { return true } else { return false } }!,
                           again.firstIndex { if case .fill = $0 { return true } else { return false } }!)
+    }
+}
+
+/// On-screen preview (multiply blending): layout objects keep their own colours, white included.
+final class CourseLayoutBlendTests: XCTestCase {
+    func testWhiteShapeOnBlueStaysWhiteUnderMultiply() {
+        let sheet = SheetSpec(scaleDenominator: 1000)   // 1 mm = 1 m
+        var blue = CourseItem(kind: .rectangle, points: [Point2D(x: 0, y: 0), Point2D(x: 20, y: 20)])
+        blue.filled = true; blue.fillOpacity = 1; blue.colorHex = "#0072CE"
+        var white = CourseItem(kind: .rectangle, points: [Point2D(x: 5, y: 5), Point2D(x: 15, y: 15)])
+        white.filled = true; white.fillOpacity = 1; white.colorHex = "#FFFFFF"
+        var set = CourseSet()
+        set.items = [blue, white]
+        let o = CourseOverprint.make(set, course: nil, sheet: sheet)
+        let ctx = CGContext(data: nil, width: 20, height: 20, bitsPerComponent: 8, bytesPerRow: 80,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 20, height: 20))
+        CourseOverprintRenderer.draw(o, in: ctx, unitsPerMeter: 1, flipped: false, blendMode: .multiply) { CGPoint(x: $0.x, y: $0.y) }
+        let px = ctx.data!.assumingMemoryBound(to: UInt8.self)
+        let center = (10 * 20 + 10) * 4
+        XCTAssertGreaterThan(px[center], 240, "White object stays white on top of the blue one")
+        XCTAssertGreaterThan(px[center + 2], 240)
+        XCTAssertTrue(o.marks.contains(.layout(true)))
+    }
+}
+
+final class CourseIOFSymbolColourTests: XCTestCase {
+    func testIOFCourseSymbolsIgnoreCustomColours() {
+        var oob = CourseItem(kind: .outOfBoundsArea, points: [Point2D(x: 0, y: 0), Point2D(x: 50, y: 50)])
+        oob.colorHex = "#E8202A"
+        let marks = oob.marks(sheet: SheetSpec(scaleDenominator: 4000))
+        XCTAssertFalse(marks.contains(.color("#E8202A")), "709 stays IOF purple")
+        XCTAssertFalse(marks.contains(.layout(true)), "IOF symbols keep the course overprint blending and colour order")
+        var text = CourseItem(kind: .text, points: [Point2D(x: 0, y: 0)], text: "Info")
+        text.colorHex = "#FFFFFF"
+        XCTAssertTrue(text.marks(sheet: SheetSpec(scaleDenominator: 4000)).contains(.color("#FFFFFF")), "Layout text: any colour")
+    }
+}
+
+final class DescriptionHeadingWrapTests: XCTestCase {
+    private func sheet(title: String, organizer: String) -> DescriptionSheet {
+        let s = ControlPoint(kind: .start, position: Point2D(x: 0, y: 0))
+        let c = ControlPoint(kind: .control, code: 31, position: Point2D(x: 100, y: 0))
+        let f = ControlPoint(kind: .finish, position: Point2D(x: 0, y: 100))
+        let course = Course(name: "U18MW", controlIDs: [s.id, c.id, f.id])
+        var set = CourseSet(eventTitle: title, controls: [s, c, f], courses: [course])
+        set.organizer = organizer
+        return DescriptionSheet(set, course: course)
+    }
+
+    func testLongTitleWrapsAndRowGrows() {
+        let cell = 6 * GeoPDFExporter.ptPerMM
+        let short = sheet(title: "Sprint", organizer: "FONI DKI JAKARTA")
+        let long = sheet(title: "Pra Seleksi I - Road to FORNAS IX 2027 Universitas Budi Luhur", organizer: "FONI DKI JAKARTA")
+        let rows = GeoPDFExporter.headingRows(long, cell: cell)
+        XCTAssertGreaterThan(rows[0].lines.count, 1, "Long title wraps")
+        XCTAssertEqual(rows[0].lines.joined(separator: " "), long.title, "Nothing cut off")
+        XCTAssertGreaterThan(GeoPDFExporter.descriptionTableHeight(long, cell: cell), GeoPDFExporter.descriptionTableHeight(short, cell: cell))
+        XCTAssertEqual(GeoPDFExporter.descriptionTableHeight(short, cell: cell), Double(2 + 1 + short.rows.count) * cell, "Short text: one box per row")
+        let (pdf, _) = GeoPDFExporter.descriptionTable(long, x0: 100, yTop: 700, cell: cell, background: true)
+        XCTAssertFalse(pdf.contains("..."))
+        // Organizer: bold (F2) and left-aligned at the same x as the title.
+        let x = GeoPDFExporter.n(100 + GeoPDFExporter.headingInset(cell))
+        XCTAssertTrue(pdf.contains("/F2"), "bold")
+        XCTAssertTrue(pdf.range(of: "Tf \(x) [0-9.]+ Td \\(FONI DKI JAKARTA\\)", options: .regularExpression) != nil, "organizer left, bold")
+        XCTAssertTrue(pdf.range(of: "/F2 [0-9.]+ Tf \(x) [0-9.]+ Td \\(FONI DKI JAKARTA\\)", options: .regularExpression) != nil)
+    }
+}
+
+final class DescriptionFinishLineTests: XCTestCase {
+    /// Thick line below the start, after every 3rd control and above the finish row (16.x).
+    func testThickLineAboveFinishOnly() {
+        let s = ControlPoint(kind: .start, position: Point2D(x: 0, y: 0))
+        let cs = (0..<4).map { ControlPoint(kind: .control, code: 31 + $0, position: Point2D(x: Double($0 + 1) * 100, y: 0)) }
+        let f = ControlPoint(kind: .finish, position: Point2D(x: 0, y: 100))
+        let course = Course(name: "A", controlIDs: [s.id] + cs.map(\.id) + [f.id])
+        let d = DescriptionSheet(CourseSet(eventTitle: "T", controls: [s] + cs + [f], courses: [course]), course: course)
+        XCTAssertEqual(d.rows.map(\.kind), [.start, .control, .control, .control, .control, .finish])
+        XCTAssertEqual(d.rows.indices.filter { d.rows[$0].thickBelow }, [0, 3, 4],
+                       "Below the start, after the 3rd control, and above the finish")
+    }
+}
+
+final class DescriptionOnlyPDFAndAlignmentTests: XCTestCase {
+    private func set(alignment: CoursePrintLayout.HeadingAlignment = .left) -> (CourseSet, Course) {
+        let s = ControlPoint(kind: .start, position: Point2D(x: 0, y: 0))
+        let cs = (0..<8).map { ControlPoint(kind: .control, code: 31 + $0, position: Point2D(x: Double($0 + 1) * 50, y: 0)) }
+        let f = ControlPoint(kind: .finish, position: Point2D(x: 0, y: 100))
+        let course = Course(name: "U18MW", controlIDs: [s.id] + cs.map(\.id) + [f.id])
+        var set = CourseSet(eventTitle: "Pra Seleksi I", controls: [s] + cs + [f], courses: [course])
+        set.organizer = "FONI DKI JAKARTA"
+        var layout = CoursePrintLayout()
+        layout.descriptionCellMM = 6
+        layout.descriptionMaxRows = 5
+        layout.organizerAlignment = alignment
+        set.printLayout = layout
+        return (set, course)
+    }
+
+    func testDescriptionsOnlyPDFPageIsBlockSize() throws {
+        let (set, course) = set()
+        let layout = set.effectivePrintLayout
+        let sheets = [DescriptionSheet(set, course: course), DescriptionSheet(set, course: nil)]
+        let data = GeoPDFExporter.descriptionsDocument(sheets, layout: layout, title: "Uji")
+        let pdf = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(pdf.contains("/Count 2"), "One page per course")
+        let block = GeoPDFExporter.descriptionBlockSizeMM(sheets[0], layout: layout)
+        let w = GeoPDFExporter.n(block.w * GeoPDFExporter.ptPerMM), h = GeoPDFExporter.n(block.h * GeoPDFExporter.ptPerMM)
+        XCTAssertTrue(pdf.contains("/MediaBox [0 0 \(w) \(h)]"), "Page = description block at print size")
+        XCTAssertEqual(block.w, 2 * (48 + 3) + 1, accuracy: 1e-9, "2 columns of 6 mm boxes + white borders + gap")
+        XCTAssertTrue(pdf.contains("(FONI DKI JAKARTA) Tj"))
+        XCTAssertTrue(pdf.hasSuffix("%%EOF\n"))
+    }
+
+    func testHeadingAlignment() {
+        let cell = 6 * GeoPDFExporter.ptPerMM
+        func organizerX(_ a: CoursePrintLayout.HeadingAlignment) -> Double {
+            let (set, course) = set(alignment: a)
+            XCTAssertEqual(DescriptionSheet(set, course: course).organizerAlignment, a)
+            let (pdf, _) = GeoPDFExporter.descriptionTable(DescriptionSheet(set, course: course), x0: 0, yTop: 500, cell: cell, background: false)
+            let r = pdf.range(of: "Tf ([0-9.]+) [0-9.]+ Td \\(FONI DKI JAKARTA\\)", options: .regularExpression)!
+            return Double(pdf[r].split(separator: " ")[1])!
+        }
+        let width = cell * 8, inset = GeoPDFExporter.headingInset(cell)
+        let textW = GeoPDFExporter.textWidth("FONI DKI JAKARTA", size: 7.5 * cell / (7 * GeoPDFExporter.ptPerMM), bold: true)
+        XCTAssertEqual(organizerX(.left), inset, accuracy: 0.01)
+        XCTAssertEqual(organizerX(.center), (width - textW) / 2, accuracy: 0.01)
+        XCTAssertEqual(organizerX(.right), width - inset - textW, accuracy: 0.01)
+    }
+
+    func testHelveticaWidths() {
+        XCTAssertEqual(GeoPDFExporter.textWidth("W", size: 10), 9.44, accuracy: 1e-9)
+        XCTAssertEqual(GeoPDFExporter.textWidth("il", size: 10), 4.44, accuracy: 1e-9)
+        XCTAssertEqual(GeoPDFExporter.textWidth("m", size: 10, bold: true), 8.89, accuracy: 1e-9)
     }
 }
