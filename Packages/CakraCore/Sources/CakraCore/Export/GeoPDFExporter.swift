@@ -366,8 +366,11 @@ public enum GeoPDFExporter {
             return v.count == 2 ? (v[0], v[1]) : nil
         }
         var font = "F1"
+        var align = CoursePrintLayout.HeadingAlignment.center
         for mark in o.marks {
             switch mark {
+            case let .textAlign(a):
+                align = a
             case let .font(bold, italic):
                 font = bold ? (italic ? "F4" : "F2") : (italic ? "F3" : "F1")
             case let .color(hex):
@@ -385,10 +388,11 @@ public enum GeoPDFExporter {
             case let .text(text, center, h):
                 // Helvetica digit height ≈ 0.72 em; digit width 0.556 em.
                 let size = h * k / 0.72
-                let w = Double(text.count) * 0.556 * size
+                let w = textWidth(text, size: size, bold: font == "F2" || font == "F4")
                 let xy = pt(center).split(separator: " ").compactMap { Double($0) }
                 guard xy.count == 2 else { continue }
-                c += "BT /\(font) \(n(size)) Tf \(n(xy[0] - w / 2)) \(n(xy[1] - h * k / 2)) Td (\(pdfString(text))) Tj ET\n"
+                let x = align == .left ? xy[0] : align == .right ? xy[0] - w : xy[0] - w / 2
+                c += "BT /\(font) \(n(size)) Tf \(n(x)) \(n(xy[1] - h * k / 2)) Td (\(pdfString(text))) Tj ET\n"
             case let .fill(pts, op):
                 guard let first = pts.first, let gs = opacities.firstIndex(of: op) else { continue }
                 c += "q /GSFill\(gs) gs \(pt(first)) m\n" + pts.dropFirst().map { "\(pt($0)) l\n" }.joined() + "h f Q\n"

@@ -28,8 +28,11 @@ public enum CourseOverprintRenderer {
         ctx.setLineJoin(.round)
         ctx.setLineDash(phase: 0, lengths: [])
         var fontName = "Helvetica"
+        var align = CoursePrintLayout.HeadingAlignment.center
         for mark in o.marks {
             switch mark {
+            case let .textAlign(a):
+                align = a
             case let .font(bold, italic):
                 fontName = "Helvetica" + (bold || italic ? "-" : "") + (bold ? "Bold" : "") + (italic ? "Oblique" : "")
             case let .color(hex):
@@ -53,7 +56,8 @@ public enum CourseOverprintRenderer {
                 if closed { ctx.closePath() }
                 ctx.strokePath()
             case let .text(text, center, h):
-                drawText(text, at: point(center), capHeight: h * unitsPerMeter, color: color, flipped: flipped, font: fontName, in: ctx)
+                drawText(text, at: point(center), capHeight: h * unitsPerMeter, color: color, flipped: flipped, font: fontName,
+                         align: align, in: ctx)
             case let .fill(pts, opacity):
                 guard let first = pts.first else { continue }
                 ctx.saveGState()
@@ -84,7 +88,7 @@ public enum CourseOverprintRenderer {
 
     /// Centered text; font size is set so digit height = `capHeight`.
     static func drawText(_ s: String, at c: CGPoint, capHeight: Double, color: CGColor, flipped: Bool,
-                         font name: String = "Helvetica", in ctx: CGContext) {
+                         font name: String = "Helvetica", align: CoursePrintLayout.HeadingAlignment = .center, in ctx: CGContext) {
         let font = CTFontCreateWithName(name as CFString, capHeight / 0.72, nil)
         let attrs = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: color] as CFDictionary
         guard let str = CFAttributedStringCreate(nil, s as CFString, attrs) else { return }
@@ -94,7 +98,8 @@ public enum CourseOverprintRenderer {
         ctx.translateBy(x: c.x, y: c.y)
         if flipped { ctx.scaleBy(x: 1, y: -1) }
         ctx.textMatrix = .identity
-        ctx.textPosition = CGPoint(x: -width / 2, y: -capHeight / 2)
+        let x = align == .left ? 0 : align == .right ? -width : -width / 2
+        ctx.textPosition = CGPoint(x: x, y: -capHeight / 2)
         CTLineDraw(line, ctx)
         ctx.restoreGState()
     }

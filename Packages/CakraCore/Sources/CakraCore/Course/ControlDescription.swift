@@ -31,20 +31,72 @@ public struct ControlDescription: Codable, Hashable, Sendable {
 
     /// English text description, e.g. "Northern boulder, 1.5 m, north east side".
     public var text: String {
-        // English word order: which + appearance + feature ("Northern low boulder"), first letter capitalized.
-        let words = [IOFSymbols.textName(which), IOFSymbols.textName(appearance), IOFSymbols.textName(feature)]
+        // A column D symbol in column E is a second feature (IOF 2024: for between, crossing and junction).
+        let second = secondFeature.flatMap { IOFSymbols.textName($0) }?.lowercased()
+        let appearanceWord = secondFeature == nil ? IOFSymbols.textName(appearance) : nil
+        // English word order: which + appearance + feature ("Northern low boulder").
+        let core = [IOFSymbols.textName(which), appearanceWord, IOFSymbols.textName(feature)]
             .compactMap { $0 }.joined(separator: " ").lowercased()
-        let head = words.prefix(1).uppercased() + words.dropFirst()
-        var parts = head.isEmpty ? [] : [head]
-        if let d = dimension?.trimmingCharacters(in: .whitespaces), !d.isEmpty {
+        let combination = IOFSymbols.symbol(dimension).flatMap { $0.id == "10.1" || $0.id == "10.2" ? $0.textName : nil }
+        let between = location == "12.14"
+        var parts: [String] = []
+        if between, !core.isEmpty {
+            // "Between thickets" (same feature twice or no second one), "Between boulder and knoll".
+            if let second, secondFeature != feature { parts.append("between \(core) and \(second)") } else {
+                parts.append("between \(Self.plural(core))")
+            }
+        } else if let combination, let second, !core.isEmpty {
+            // "Path crossing" (path and path), "Road, wall junction".
+            parts.append(secondFeature == feature ? "\(core) \(combination)" : "\(core), \(second) \(combination)")
+        } else {
+            if !core.isEmpty { parts.append(core) }
+            if let second { parts.append(second) }
+        }
+        if let d = dimension?.trimmingCharacters(in: .whitespaces), !d.isEmpty,
+           !(combination != nil && second != nil && !core.isEmpty && !between) {
             // Numbers like "1.5" are dimensions (m), not the column D symbol id 1.5.
             if let sym = IOFSymbols.symbol(d), sym.column == .f { parts.append(sym.textName) } else {
                 parts.append(Self.dimensionText(d))
             }
         }
-        if let g = IOFSymbols.textName(location) { parts.append(g) }
+        if !(between && !core.isEmpty), let g = IOFSymbols.textName(location) { parts.append(g) }
         if let h = IOFSymbols.textName(other) { parts.append(h) }
-        return parts.joined(separator: ", ")
+        let text = parts.joined(separator: ", ")
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// Column E holding a column D symbol: the second feature (between, crossing, junction), else nil.
+    public var secondFeature: String? {
+        guard let e = appearance, IOFSymbols.symbol(e)?.column == .d else { return nil }
+        return e
+    }
+
+    /// IOF 2024 allows a second feature in column E only with 12.14 between, 10.1 crossing or 10.2 junction
+    /// ("If a second control feature is required (i.e. for crossing; junction; between) then this must go in column E").
+    public var allowsSecondFeature: Bool { location == "12.14" || dimension == "10.1" || dimension == "10.2" }
+
+    /// false when column E holds a second feature without between, crossing or junction.
+    public var secondFeatureFollowsIOF: Bool { secondFeature == nil || allowsSecondFeature }
+
+    /// English plural of a feature name: "thicket" → "thickets", "canopy" → "canopies", "marsh" → "marshes",
+    /// "firm ground in marsh" → "firm grounds in marsh", "track / path" → "tracks / paths".
+    static func plural(_ name: String) -> String {
+        if name.contains(" / ") { return name.components(separatedBy: " / ").map(plural).joined(separator: " / ") }
+        for joint in [" in ", " of ", " with "] {
+            if let r = name.range(of: joint) { return plural(String(name[..<r.lowerBound])) + name[r.lowerBound...] }
+        }
+        guard let last = name.split(separator: " ").last else { return name }
+        let word = String(last), head = name.dropLast(word.count)
+        let vowels = Set("aeiou")
+        let p: String
+        if word.hasSuffix("y"), word.count > 1, !vowels.contains(word[word.index(word.endIndex, offsetBy: -2)]) {
+            p = word.dropLast() + "ies"
+        } else if ["s", "x", "z", "ch", "sh"].contains(where: { word.hasSuffix($0) }) {
+            p = word + "es"
+        } else {
+            p = word + "s"
+        }
+        return head + p
     }
 
     /// Column F dimensions as text: "2.5" → "2.5 m", "8x4" → "8 m x 4 m", "0.5/3" → "0.5 m / 3 m".
