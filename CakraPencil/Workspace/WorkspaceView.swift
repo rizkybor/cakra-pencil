@@ -215,6 +215,25 @@ struct WorkspaceView: View {
                     model.mapCommand = MapCommand(kind: .center(zone.unproject(p), spanM: v[2]))
                 }
             }
+            // `-cp-group-demo fx,fy,halfM`: group the objects whose centre lies within halfM metres of a point (fractions of
+            // the frame), then click one of them with the Move Tool (screenshots of the group box).
+            if let i = args.firstIndex(of: "-cp-group-demo"), i + 1 < args.count, let f = model.frame {
+                let v = args[i + 1].split(separator: ",").compactMap { Double($0) }
+                if v.count == 3 {
+                    try? await Task.sleep(for: .seconds(3))
+                    let c = Point2D(x: f.origin.x + f.widthM * v[0], y: f.origin.y + f.heightM * v[1])
+                    let hit = model.features.filter { g in
+                        guard let b = g.bounds?.center else { return false }
+                        return abs(b.x - c.x) <= v[2] && abs(b.y - c.y) <= v[2]
+                    }
+                    model.tool = .select
+                    model.deselect()
+                    model.addToSelection(hit)
+                    model.groupSelection()
+                    model.deselect()
+                    if let id = hit.first?.id, let first = model.features.first(where: { $0.id == id }) { model.selectObject(first) }
+                }
+            }
             // `-cp-sample-ornaments`: one area of each patterned symbol and lines with decorations (visual check of the
             // ISOM patterns / tags in UI tests).
             if args.contains("-cp-sample-ornaments"), let f = model.frame {
@@ -1274,6 +1293,18 @@ private struct VectorToolBar: View {
                         }
                         MultiSymbolSwitchButton(model: model)
                             .disabled(model.editableSelection.isEmpty)
+                        if model.canGroupSelection {
+                            Button { model.groupSelection() } label: { Label("Group", systemImage: "square.on.square.dashed") }
+                                .help("Group: select, move, scale and rotate these objects together (⌘G)")
+                                .keyboardShortcut("g", modifiers: .command)
+                                .accessibilityIdentifier("groupSelection")
+                        }
+                        if model.canUngroupSelection {
+                            Button { model.ungroupSelection() } label: { Label("Ungroup", systemImage: "square.on.square") }
+                                .help("Ungroup (⌥⌘G)")
+                                .keyboardShortcut("g", modifiers: [.command, .option])
+                                .accessibilityIdentifier("ungroupSelection")
+                        }
                         Button { model.duplicateSelection() } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
                             .help("Duplicate (⌘D)")
                             .keyboardShortcut("d", modifiers: .command)

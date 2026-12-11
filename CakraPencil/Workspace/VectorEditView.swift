@@ -86,6 +86,10 @@ final class VectorEditView: UIView {
         /// Move Tool: drag a scale handle. `handle` 0…7 clockwise from top-left (even = corner); `anchor` = the
         /// opposite handle (stays put); `box` = the object's screen box at the start.
         case scale(handle: Int, anchor: CGPoint, box: CGRect, original: Feature)
+        /// Move Tool, several objects (a group or a multi-selection): drag a handle of their common box.
+        case scaleMany(handle: Int, anchor: CGPoint, box: CGRect, originals: [Feature])
+        /// Move Tool, several objects: drag the rotation handle; all turn around `pivotUTM`, the centre of their box.
+        case rotateMany(pivot: CGPoint, pivotUTM: Point2D, startAngle: Double, originals: [Feature])
         /// Course page, Cut leg: drag along a leg to set the gap's extent (tap = default gap / remove).
         case legGap(leg: WorkspaceModel.LegHit, startT: Double)
         /// Line cut: a drag = box whose contents are cut out of the selected line; a tap on the line (`tap`) = cut in two.
@@ -620,14 +624,22 @@ final class VectorEditView: UIView {
             drag = .measure(start: a)
         case .select where !model.cutMode && scaleHandle(at: pt) != nil:
             // Scale handle (round point on the box): corner = proportional, edge = one direction; Shift = the other.
-            if let i = scaleHandle(at: pt), let handles = scaleHandles(), let box = scaleBox(),
+            if model.isMultiSelection, let i = scaleHandle(at: pt), let handles = scaleHandles(), let box = scaleBox(),
+               let anchor = handles[(i + 4) % 8] ?? Self.oppositePoint(i, in: box) {
+                drag = .scaleMany(handle: i, anchor: anchor, box: box, originals: model.selection.filter { !$0.isLocked })
+            } else if let i = scaleHandle(at: pt), let handles = scaleHandles(), let box = scaleBox(),
                let anchor = handles[(i + 4) % 8] ?? Self.oppositePoint(i, in: box), let f = model.selectedFeature {
                 // Point symbols grow from their center; lines/areas from the opposite handle.
                 drag = .scale(handle: i, anchor: f.kind == .point ? CGPoint(x: box.midX, y: box.midY) : anchor, box: box, original: f)
             }
         case .select where !model.cutMode && rotateHandle().map({ dist($0, pt) <= Self.nodeHit + 6 }) == true:
-            // Rotation handle above the selected object.
-            if let f = model.selectedFeature, let c = model.selectedFeature?.rotationPivot.map(toScreen) {
+            // Rotation handle above the selected object (or above the box of several objects).
+            if model.isMultiSelection, let box = scaleBox(), let pivot = toUTM(CGPoint(x: box.midX, y: box.midY)) {
+                let c = CGPoint(x: box.midX, y: box.midY)
+                drag = .rotateMany(pivot: c, pivotUTM: pivot, startAngle: screenAngle(from: c, to: pt),
+                                   originals: model.selection.filter { !$0.isLocked })
+                lastRotationSnap = nil
+            } else if let f = model.selectedFeature, let c = model.selectedFeature?.rotationPivot.map(toScreen) {
                 let mpp = metersPerPoint
                 let edges = f.straightEdges(minLength: 8 * mpp)
                 drag = .rotate(pivot: c, startAngle: screenAngle(from: c, to: pt), base: f.rotationDegrees,
@@ -656,9 +668,19 @@ final class VectorEditView: UIView {
         case .select:
             // Move Tool: works on whole objects (no points/handles).
             if let f = topFeature(at: pt) {
-                if model.isMultiSelection && model.isSelected(f.id) {
-                    // Dragging one of the selected objects = move them all; tap = select only that object.
+                if touch.tapCount == 2, f.groupID != nil, model.isSelected(f.id) {
+                    // Double-tap a grouped object = edit that one object's points (Node Tool), like Illustrator.
+                    model.select(f)
+                    model.tool = .node
+                    haptic.selectionChanged()
+                    drag = .none
+                } else if model.isMultiSelection && model.isSelected(f.id) {
+                    // Dragging one of the selected objects = move them all; tap = select only that object (its group).
                     drag = .group(start: p, originals: model.selection, tap: .single(f))
+                } else if model.groupMembers(of: f).count > 1 {
+                    // A grouped object: the whole group is selected and moves together.
+                    model.selectObject(f)
+                    drag = .group(start: p, originals: model.selection, tap: .none)
                 } else if touch.tapCount == 2, model.selectedFeatureID == f.id {
                     // Double-tap a selected object = enter Node Tool to edit its points (like Illustrator).
                     model.tool = .node
@@ -812,6 +834,22 @@ final class VectorEditView: UIView {
             moved = true
         case let .scale(handle, anchor, box, original):
             applyScale(handle: handle, anchor: anchor, box: box, original: original, to: pt, free: shiftHeld(event))
+            moved = true
+        case let .scaleMany(handle, anchor, box, originals):
+            applyScaleMany(handle: handle, anchor: anchor, box: box, originals: originals, to: pt, free: shiftHeld(event))
+            moved = true
+        case let .rotateMany(pivot, pivotUTM, startAngle, originals):
+            var delta = screenAngle(from: pivot, to: pt) - startAngle
+            if shiftHeld(event) {
+                // Precise: multiples of 15°.
+                delta = (delta / 15).rounded() * 15
+                if delta != lastRotationSnap { haptic.selectionChanged() }
+                lastRotationSnap = delta
+            } else {
+                delta = (delta * 10).rounded() / 10
+            }
+            for o in originals { model.updateFeatureLive(o.rotated(by: delta, around: pivotUTM)) }
+            showScaleLabel("\(Fmt.number(Feature.normalizedDegrees(delta), decimals: 1))°", near: pt)
             moved = true
         case let .rotate(pivot, startAngle, base, edges, references):
             let raw = base + screenAngle(from: pivot, to: pt) - startAngle
@@ -1162,7 +1200,7 @@ final class VectorEditView: UIView {
             } else {
                 let hit = features(in: r)
                 if !additive { model.deselect() }
-                if !additive, hit.count == 1 { model.select(hit[0]) } else { model.addToSelection(hit) }
+                if !additive, hit.count == 1 { model.selectObject(hit[0]) } else { model.addToSelection(hit) }
                 haptic.selectionChanged()
             }
             previewLayer.lineDashPattern = nil
@@ -1197,7 +1235,7 @@ final class VectorEditView: UIView {
         if case let .group(_, _, tap) = drag, !moved {
             switch tap {
             case let .toggle(f): model.toggleSelection(f)
-            case let .single(f): model.select(f)
+            case let .single(f): model.selectObject(f)
             case .none: break
             }
         }
@@ -1387,9 +1425,13 @@ final class VectorEditView: UIView {
             return
         }
         if model.isMultiSelection || (model.tool == .select && !model.cutMode) {
-            // Move Tool / multi-select: highlight selected objects, without points/handles.
+            // Move Tool / multi-select: highlight selected objects, without points/handles. A whole group selected
+            // in the Move Tool shows only its box, like one object.
             let all = UIBezierPath()
-            for g in model.selection { all.append(path(for: g)) }
+            let sel = model.selection
+            let oneGroup = model.tool == .select && sel.count > 1 && sel.first?.groupID != nil
+                && sel.allSatisfy { $0.groupID == sel.first?.groupID }
+            if !oneGroup { for g in sel { all.append(path(for: g)) } }
             selectionLayer.path = all.cgPath
             for l in [handleLineLayer, handleLayer, nodeLayer, activeNodeLayer] { l.path = nil }
             if let h = rotateHandle(), let top = rotateHandleStem() {
@@ -1469,8 +1511,20 @@ final class VectorEditView: UIView {
     /// Screen box of the selected object (Move Tool, one unlocked object): the drawn outline without curve handles;
     /// for point symbols the symbol circle.
     private func scaleBox() -> CGRect? {
-        guard let model, model.tool == .select, !model.isMultiSelection, !model.cutMode,
-              let f = model.selectedFeature, !f.isLocked else { return nil }
+        guard let model, model.tool == .select, !model.cutMode else { return nil }
+        if model.isMultiSelection {
+            // Several objects (a group or a multi-selection): one box around all unlocked ones.
+            let boxes = model.selection.filter { !$0.isLocked }.compactMap { objectBox($0) }
+            guard let first = boxes.first, boxes.count > 1 else { return nil }
+            return boxes.dropFirst().reduce(first) { $0.union($1) }
+        }
+        guard let f = model.selectedFeature, !f.isLocked else { return nil }
+        return objectBox(f)
+    }
+
+    /// Screen box of one object: the drawn outline (6 pt margin) or, for point symbols, the symbol circle.
+    private func objectBox(_ f: Feature) -> CGRect? {
+        guard let model else { return nil }
         if f.kind == .point {
             guard let c = f.nodes.first.map({ toScreen($0.point) }) else { return nil }
             let r = max(CGFloat(f.pointRadiusM(sheet: model.project.sheet) / metersPerPoint), 10)
@@ -1484,10 +1538,10 @@ final class VectorEditView: UIView {
     /// Handle positions 0…7 clockwise from top-left (corners even, edge midpoints odd). Edge handles are left out
     /// (nil) when that side is too short to grab them apart from the corners; point symbols only get corners.
     private func scaleHandles() -> [CGPoint?]? {
-        guard let b = scaleBox(), let f = model?.selectedFeature else { return nil }
+        guard let b = scaleBox(), let model, let f = model.selectedFeature else { return nil }
         // Edge handles only on a box big enough in both directions: on a thin line they would sit on the line itself
         // and take the drag that should move the object.
-        let edges = f.kind != .point && b.width >= 44 && b.height >= 44
+        let edges = (model.isMultiSelection || f.kind != .point) && b.width >= 44 && b.height >= 44
         let wide = edges, tall = edges
         return [CGPoint(x: b.minX, y: b.minY), wide ? CGPoint(x: b.midX, y: b.minY) : nil,
                 CGPoint(x: b.maxX, y: b.minY), tall ? CGPoint(x: b.maxX, y: b.midY) : nil,
@@ -1562,6 +1616,52 @@ final class VectorEditView: UIView {
         showScaleLabel("\(Fmt.meters(max(w, 0), decimals: 1)) × \(Fmt.meters(max(h, 0), decimals: 1)) · \(pct)", near: pt)
     }
 
+    /// Scale several objects from their common box: shapes follow the box on screen like one object; point symbols
+    /// move with it and grow or shrink with a proportional scale.
+    private func applyScaleMany(handle i: Int, anchor a: CGPoint, box: CGRect, originals: [Feature], to pt: CGPoint, free: Bool) {
+        guard let model else { return }
+        let start = Self.oppositePoint((i + 4) % 8, in: box) ?? a
+        let ox = start.x - a.x, oy = start.y - a.y
+        let nx = pt.x - a.x, ny = pt.y - a.y
+        let corner = i % 2 == 0, horizontal = i == 3 || i == 7
+        let minK = 0.02
+        func ratio(_ n: CGFloat, _ o: CGFloat) -> Double { abs(o) < 1 ? 1 : max(Double(n / o), minK) }
+        var sx: Double, sy: Double
+        if corner != free {
+            let k: Double
+            if corner {
+                let dot = Double(nx * ox + ny * oy), len = Double(ox * ox + oy * oy)
+                k = len > 1 ? max(dot / len, minK) : 1
+            } else {
+                k = horizontal ? ratio(nx, ox) : ratio(ny, oy)
+            }
+            sx = max((k * 100).rounded() / 100, minK); sy = sx
+        } else if corner {
+            sx = ratio(nx, ox); sy = ratio(ny, oy)
+        } else {
+            sx = horizontal ? ratio(nx, ox) : 1
+            sy = horizontal ? 1 : ratio(ny, oy)
+        }
+        func map(_ p: Point2D) -> Point2D {
+            let s = toScreen(p)
+            return toUTM(CGPoint(x: a.x + (s.x - a.x) * sx, y: a.y + (s.y - a.y) * sy)) ?? p
+        }
+        let range = WorkspaceModel.sizeFactorRange
+        for o in originals {
+            var f = o.mapped(map)
+            if o.kind == .point, abs(sx - sy) < 1e-9 {
+                let k = min(max(o.effectiveSizeFactor * sx, range.lowerBound), range.upperBound)
+                f.sizeFactor = abs(k - 1) < 0.001 ? nil : (k * 100).rounded() / 100
+                f.widthMM = (f.pointElements ?? []).diameterMM * f.effectiveSizeFactor
+            }
+            model.updateFeatureLive(f)
+        }
+        let mpp = metersPerPoint
+        let w = Double(box.width - 12) * sx * mpp, h = Double(box.height - 12) * sy * mpp
+        let pct = abs(sx - sy) < 0.0001 ? "\(Int((sx * 100).rounded()))%" : "\(Int((sx * 100).rounded()))% × \(Int((sy * 100).rounded()))%"
+        showScaleLabel("\(Fmt.meters(max(w, 0), decimals: 1)) × \(Fmt.meters(max(h, 0), decimals: 1)) · \(pct)", near: pt)
+    }
+
     private func showScaleLabel(_ text: String, near pt: CGPoint) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1585,8 +1685,12 @@ final class VectorEditView: UIView {
     }
 
     private func rotateHandleStem() -> CGPoint? {
-        guard let model, model.tool == .select, !model.isMultiSelection, !model.cutMode,
-              let f = model.selectedFeature, !f.isLocked else { return nil }
+        guard let model, model.tool == .select, !model.cutMode else { return nil }
+        if model.isMultiSelection {
+            guard let b = scaleBox() else { return nil }
+            return CGPoint(x: b.midX, y: b.minY)
+        }
+        guard let f = model.selectedFeature, !f.isLocked else { return nil }
         let b = path(for: f).bounds
         guard !b.isNull, b.width.isFinite else { return nil }
         return CGPoint(x: b.midX, y: b.minY)
