@@ -67,6 +67,26 @@ extension WorkspaceModel {
         onLiveCourseChange?()
     }
 
+    enum LayerMove { case forward, backward, front, back }
+
+    /// Layer order of course objects (first = bottom, drawn first). One undo step.
+    func moveCourseItem(_ id: UUID, _ move: LayerMove) {
+        editCourses { set in
+            var items = set.allItems
+            guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+            let item = items.remove(at: i)
+            let j: Int
+            switch move {
+            case .forward: j = min(i + 1, items.count)
+            case .backward: j = max(i - 1, 0)
+            case .front: j = items.count
+            case .back: j = 0
+            }
+            items.insert(item, at: j)
+            set.items = items
+        }
+    }
+
     /// Node Tool during a drag: replace the object without undo; `commitCourseEdit(from:)` records one step.
     func replaceCourseItemLive(_ item: CourseItem) {
         guard var items = courseSet.items, let i = items.firstIndex(where: { $0.id == item.id }) else { return }
