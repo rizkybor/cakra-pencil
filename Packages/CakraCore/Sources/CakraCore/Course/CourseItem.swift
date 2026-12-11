@@ -94,6 +94,10 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
     /// Text: bold / italic (nil = regular).
     public var bold: Bool?
     public var italic: Bool?
+    /// Text: lines aligned left / center / right inside the text block (nil = center). The block stays centred on the point.
+    public var textAlignment: CoursePrintLayout.HeadingAlignment?
+    /// Text: distance between lines as a multiple of the letter height (nil = `defaultLineSpacing`).
+    public var lineSpacing: Double?
 
     public init(id: UUID = UUID(), kind: Kind, points: [Point2D], text: String? = nil, textHeightMM: Double? = nil,
                 filled: Bool? = nil, imageName: String? = nil, imageAspect: Double? = nil, widthMM: Double? = nil, courseID: UUID? = nil) {
@@ -117,6 +121,21 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
     public static let imageWidthRangeMM: ClosedRange<Double> = 5...200
 
     public var effectiveTextHeightMM: Double { textHeightMM ?? Self.defaultTextHeightMM }
+
+    public static let defaultLineSpacing = 1.25
+    public static let lineSpacingRange: ClosedRange<Double> = 1.0...3.0
+    public var effectiveLineSpacing: Double {
+        min(max(lineSpacing ?? Self.defaultLineSpacing, Self.lineSpacingRange.lowerBound), Self.lineSpacingRange.upperBound)
+    }
+    public var effectiveTextAlignment: CoursePrintLayout.HeadingAlignment { textAlignment ?? .center }
+
+    /// Text lines and their widths on the ground (m), measured with the Helvetica widths every renderer uses.
+    private func textLines(heightM h: Double) -> [(text: String, width: Double)] {
+        let size = h / 0.72
+        return (text ?? "").split(separator: "\n", omittingEmptySubsequences: false).map { line in
+            (String(line), GeoPDFExporter.textWidth(String(line), size: size, bold: bold == true))
+        }
+    }
 
     /// Font size (pt) for letter height `mm` (cap height ≈ 0.72 em, 1 pt = 0.3528 mm).
     public static func points(forTextHeightMM mm: Double) -> Double { mm / 0.72 / (25.4 / 72) }
@@ -176,9 +195,10 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
         switch kind {
         case .text:
             let h = sheet.groundMeters(forPaperMM: effectiveTextHeightMM)
-            let lines = (text ?? "").split(separator: "\n", omittingEmptySubsequences: false)
-            let longest = lines.map(\.count).max() ?? 1
-            return (Double(max(longest, 1)) * h * 0.6, h * 1.25 * Double(max(lines.count, 1)))
+            let lines = textLines(heightM: h)
+            let widest = lines.map(\.width).max() ?? 0
+            // Lines `effectiveLineSpacing` apart, plus room for the first line (1.25 × letter height).
+            return (max(widest, h * 0.6), h * effectiveLineSpacing * Double(max(lines.count - 1, 0)) + h * 1.25)
         case .image:
             let w = sheet.groundMeters(forPaperMM: widthMM ?? Self.defaultImageWidthMM)
             return (w, w * (imageAspect ?? 1))
@@ -350,12 +370,17 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
         case .text:
             guard let c = points.first, let t = text, !t.isEmpty else { return [] }
             let h = sheet.groundMeters(forPaperMM: effectiveTextHeightMM)
-            let lines = t.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-            // Lines spaced 1.25 × letter height, block centered on the point.
-            let top = c.y + Double(lines.count - 1) * h * 1.25 / 2
-            return lines.enumerated().compactMap { i, line in
-                line.isEmpty ? nil : .text(line, center: Point2D(x: c.x, y: top - Double(i) * h * 1.25), heightM: h)
+            let lines = textLines(heightM: h)
+            // Block centred on the point; lines `effectiveLineSpacing` × letter height apart, aligned inside the block.
+            let step = h * effectiveLineSpacing
+            let top = c.y + Double(lines.count - 1) * step / 2
+            let half = (lines.map(\.width).max() ?? 0) / 2
+            let align = effectiveTextAlignment
+            let x = align == .left ? c.x - half : align == .right ? c.x + half : c.x
+            let body: [CourseMark] = lines.enumerated().compactMap { i, line in
+                line.text.isEmpty ? nil : .text(line.text, center: Point2D(x: x, y: top - Double(i) * step), heightM: h)
             }
+            return align == .center || body.isEmpty ? body : [.textAlign(align)] + body + [.textAlign(.center)]
         case .image:
             guard let c = points.first, let name = imageName else { return [] }
             let s = boxSizeM(sheet: sheet)

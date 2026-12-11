@@ -56,8 +56,10 @@ public struct CourseStyle: Codable, Hashable, Sendable {
 public enum CourseMark: Hashable, Sendable {
     case circle(center: Point2D, radiusM: Double)
     case polyline([Point2D], closed: Bool)
-    /// Text centered at `center`, letter height in ground meters.
+    /// Text at `center` (horizontally: centred, or starting / ending there after `textAlign`), letter height in ground meters.
     case text(String, center: Point2D, heightM: Double)
+    /// Horizontal anchor of the following text: left = text starts at its point, right = ends there; center = back to centred.
+    case textAlign(CoursePrintLayout.HeadingAlignment)
     /// Polygon filled with the overprint color at `opacity` (out-of-bounds areas etc.).
     case fill([Point2D], opacity: Double)
     /// Image (file name in the project package) centered at `center`, size on the ground. Not rotated (grid north up).
@@ -100,18 +102,24 @@ public struct CourseOverprint: Hashable, Sendable {
 
     /// Bounding box of all shapes (for zoom/dirty rect).
     public var bounds: Rect2D? {
-        Rect2D(points: marks.flatMap { m -> [Point2D] in
+        var align = CoursePrintLayout.HeadingAlignment.center
+        var pts: [Point2D] = []
+        for m in marks {
             switch m {
-            case let .circle(c, r): return [Point2D(x: c.x - r, y: c.y - r), Point2D(x: c.x + r, y: c.y + r)]
-            case let .polyline(pts, _): return pts
+            case let .circle(c, r): pts += [Point2D(x: c.x - r, y: c.y - r), Point2D(x: c.x + r, y: c.y + r)]
+            case let .polyline(p, _): pts += p
             case let .text(t, c, h):
-                let w = max(Double(t.count) * h * 0.35, h)
-                return [Point2D(x: c.x - w, y: c.y - h), Point2D(x: c.x + w, y: c.y + h)]
-            case let .fill(pts, _): return pts
-            case let .image(_, c, w, h): return [Point2D(x: c.x - w / 2, y: c.y - h / 2), Point2D(x: c.x + w / 2, y: c.y + h / 2)]
-            case .color, .font, .width, .level, .layout: return []
+                // Generous width (≈ 0.7 em per character) on the side(s) the text runs to.
+                let w = max(Double(t.count) * h * 0.7, h)
+                let x0 = align == .left ? c.x : align == .right ? c.x - w : c.x - w / 2
+                pts += [Point2D(x: x0, y: c.y - h), Point2D(x: x0 + w, y: c.y + h)]
+            case let .fill(p, _): pts += p
+            case let .image(_, c, w, h): pts += [Point2D(x: c.x - w / 2, y: c.y - h / 2), Point2D(x: c.x + w / 2, y: c.y + h / 2)]
+            case let .textAlign(a): align = a
+            case .color, .font, .width, .level, .layout: break
             }
-        })
+        }
+        return Rect2D(points: pts)
     }
 
     /// Overprint of one course; `course == nil` = all controls (label = code, no legs), like "All controls".
