@@ -227,7 +227,7 @@ final class WorkspaceModel: ObservableObject {
         guard let lookup = symbolLookup else { return }
         var changed = false
         let next = features.map { f -> Feature in
-            guard f.kind == .line, let code = f.symbolCode, let style = lookup(code, f.symbolName)?.lineStyle, style.casing != nil,
+            guard f.kind == .line, f.fileSymbol != true, let code = f.symbolCode, let style = lookup(code, f.symbolName)?.lineStyle, style.casing != nil,
                   f.casingColorHex == nil || (style.innerDashMM != nil && f.innerDashMM == nil) else { return f }
             var g = f
             g.apply(style)
@@ -937,6 +937,8 @@ final class WorkspaceModel: ObservableObject {
             if report.skippedPoints > 0 { parts.append("\(report.skippedPoints) point objects skipped") }
             if report.skippedText > 0 { parts.append("\(report.skippedText) texts skipped") }
             if report.droppedHoles > 0 { parts.append("\(report.droppedHoles) extra line parts ignored") }
+            if report.borderLines > 0 { parts.append("\(report.borderLines) area outlines added") }
+            if report.skippedTooFewPoints > 0 { parts.append("\(report.skippedTooFewPoints) objects without enough points skipped") }
             let bounds = Rect2D(points: imported.compactMap(\.bounds).flatMap { [Point2D(x: $0.minX, y: $0.minY), Point2D(x: $0.maxX, y: $0.maxY)] })
             if let b = bounds, let frame, !frame.extent.intersects(b) {
                 let km = frame.center.distance(to: b.center) / 1000

@@ -25,12 +25,25 @@ public struct OcadMap: Sendable {
         var dash: (length: Double, gap: Double)?
         var doubleDash: (length: Double, gap: Double)?
         /// Raw point symbol elements (color numbers not yet converted to hex); see `pointElements(of:)`.
-        var rawPointElements: [(kind: Int, color: Int, lw: Double, diam: Double, pts: [Point2D])] = []
+        var rawPointElements: [RawElement] = []
         /// TAreaSym (OCAD 11+): fill color when the fill is on, hatch lines (mm, OCAD angle in degrees, 0 = east–west),
         /// and a dot structure (scattered trees, cultivated land, orchard).
         var areaFill: Int?? = nil
         var rawHatch: [(color: Int, lw: Double, dist: Double, angle: Double)] = []
         var rawStructure: (color: Int, diam: Double, width: Double, height: Double, angle: Double)?
+        /// TAreaSym BorderSym when the border is on: the line symbol OCAD draws along the area outline (521 building
+        /// outline, 522 canopy edge).
+        public var borderSymbol: Int?
+        /// TLineSym decoration (OCAD 11+): main/end segment length (mm), symbols per group and their distance (mm), and
+        /// the raw elements of the repeated, start and end symbols. nil when nothing is drawn (nPrimSym 0, no start/end).
+        var rawDecoration: RawDecoration?
+
+        /// `flat`: line element with flat ends and mitred corners (TSymElt flag 4), e.g. 313 star, 524 tower, 701 start.
+        typealias RawElement = (kind: Int, color: Int, lw: Double, diam: Double, pts: [Point2D], flat: Bool)
+        struct RawDecoration: Sendable {
+            var main: Double, end: Double, count: Int, within: Double
+            var prim: [RawElement], start: [RawElement], last: [RawElement]
+        }
 
         /// Code as in OCAD: 101000 → "101.0", 503001 → "503.1".
         public var code: String { "\(number / 1000).\(number % 1000)" }
@@ -41,6 +54,8 @@ public struct OcadMap: Sendable {
         public var kind: UInt8
         /// Paper coordinates in mm (y axis up) + OCAD flags.
         public var points: [(x: Double, y: Double, xFlags: UInt8, yFlags: UInt8)]
+        /// Object angle, degrees counter-clockwise (rotated point symbols).
+        public var angleDeg: Double = 0
     }
 
     public var version: Int
@@ -62,6 +77,10 @@ public struct OcadImportReport: Sendable {
     public var skippedText = 0
     /// Extra parts that could not be kept (holes are kept on areas; a line object keeps only its first part).
     public var droppedHoles = 0
+    /// Lines with fewer than 2 points / areas with fewer than 3 (nothing to draw).
+    public var skippedTooFewPoints = 0
+    /// Outline lines added for areas whose OCAD symbol draws a border line (one per ring, holes included).
+    public var borderLines = 0
 }
 
 public enum OcadReadError: Error, LocalizedError, Equatable {
@@ -159,16 +178,20 @@ public enum OcadReader {
                 } else if lw > 0, dblMode != 0, dblFlags & 1 != 0, dblWidth > lw {
                     background = (Double(dblWidth) / 100, Int(try r.i16(sp + b + 30)))
                 }
+                // Frame (FrColor 58, FrWidth 60): a wider line under the main line. Only shows when wider than it.
+                if background == nil, double == nil, lw > 0, size >= b + 62 {
+                    let frWidth = Int(try r.i16(sp + b + 60))
+                    if frWidth > lw { background = (Double(frWidth) / 100, Int(try r.i16(sp + b + 58))) }
+                }
             }
-            var elements: [(kind: Int, color: Int, lw: Double, diam: Double, pts: [Point2D])] = []
-            if kind == 1, size >= b + 4 {
-                // TPointSym: DataSize (number of TCords) at 796, elements start at 800. Each element: 16-byte header
-                // (type, flags, color, width, diameter, point count) followed by its points.
-                let dataSize = Int(try r.u16(sp + b))
-                var o = sp + b + 4
-                let end = min(o + dataSize * 8, sp + size)
+            /// Symbol elements from `o`, `cords` TCords (8 bytes) long. Each element: 16-byte header (type, flags, color,
+            /// width, diameter, point count) followed by its points.
+            func readElements(at start: Int, cords: Int) throws -> [OcadMap.Symbol.RawElement] {
+                var out: [OcadMap.Symbol.RawElement] = []
+                var o = start
+                let end = min(o + max(cords, 0) * 8, sp + size)
                 while o + 16 <= end {
-                    let type = Int(try r.i16(o)), col = Int(try r.i16(o + 4))
+                    let type = Int(try r.i16(o)), flags = Int(try r.u16(o + 2)), col = Int(try r.i16(o + 4))
                     let lw = Double(try r.i16(o + 6)) / 100, diam = Double(try r.i16(o + 8)) / 100
                     let n = Int(try r.i16(o + 10))
                     guard (1...4).contains(type), (0...10_000).contains(n), o + 16 + n * 8 <= end else { break }
@@ -177,15 +200,24 @@ public enum OcadReader {
                         let x = try r.i32(o + 16 + k * 8), y = try r.i32(o + 20 + k * 8)
                         pts.append(Point2D(x: Double(x >> 8) / 100, y: Double(y >> 8) / 100))
                     }
-                    elements.append((type, col, lw, diam, pts))
+                    out.append((type, col, lw, diam, pts, type == 1 && flags & 4 != 0))
                     o += 16 + n * 8
                 }
+                return out
+            }
+            var elements: [OcadMap.Symbol.RawElement] = []
+            if kind == 1, size >= b + 4 {
+                // TPointSym: DataSize (number of TCords) at 796, elements start at 800.
+                elements = try readElements(at: sp + b + 4, cords: Int(try r.u16(sp + b)))
             }
             var sym = OcadMap.Symbol(number: number, kind: kind, name: name, colorNumber: color, lineWidthMM: width)
             // TAreaSym (OCAD 11+): BorderSym 0, FillColor 4, HatchMode 6, HatchColor 8, HatchLineWidth 10, HatchDist 12,
             // HatchAngle1 14, HatchAngle2 16 (0.1°), FillOn 18, StructMode 20, StructWidth 22, StructHeight 24,
             // StructAngle 26 (0.1°), DataSize 34, structure elements from 36 (same layout as point symbol elements).
             if kind == 3, version >= 11, size >= b + 36 {
+                // BorderOn (b + 19): the border line symbol is drawn along the outline.
+                let border = Int(try r.i32(sp + b))
+                if border > 0, try r.u8(sp + b + 19) != 0 { sym.borderSymbol = border }
                 let fillOn = try r.u8(sp + b + 18) != 0
                 sym.areaFill = .some(fillOn ? Int(try r.i16(sp + b + 4)) : nil)
                 let hatchMode = Int(try r.i16(sp + b + 6)), hcol = Int(try r.i16(sp + b + 8))
@@ -212,6 +244,28 @@ public enum OcadReader {
                 let dblLength = Int(try r.i16(sp + b + 42)), dblGap = Int(try r.i16(sp + b + 44))
                 if double != nil, dblLength > 0, dblGap > 0 { sym.doubleDash = (Double(dblLength) / 100, Double(dblGap) / 100) }
             }
+            // TLineSym decoration (OCAD 11+): EndLength 12, nPrimSym 22, PrimSymDist 24; element sizes in TCords:
+            // PrimDSize 64, SecDSize 66, CornerDSize 68, StartDSize 70, EndDSize 72; elements from 76 in that order.
+            // Secondary and corner symbols and the frame line aren't read.
+            if kind == 2, version >= 11, size >= b + 76 {
+                let dsize = try (0..<5).map { Int(try r.i16(sp + b + 64 + $0 * 2)) }
+                if dsize.allSatisfy({ $0 >= 0 }) {
+                    var o = sp + b + 76
+                    var lists: [[OcadMap.Symbol.RawElement]] = []
+                    for n in dsize {
+                        lists.append(try readElements(at: o, cords: n))
+                        o += n * 8
+                    }
+                    let count = Int(try r.i16(sp + b + 22))
+                    let main = Double(try r.i16(sp + b + 10)) / 100, end = Double(try r.i16(sp + b + 12)) / 100
+                    let prim = count > 0 && main > 0 ? lists[0] : []
+                    if !prim.isEmpty || !lists[3].isEmpty || !lists[4].isEmpty {
+                        sym.rawDecoration = .init(main: main, end: max(end, 0), count: prim.isEmpty ? 0 : count,
+                                                  within: Double(try r.i16(sp + b + 24)) / 100,
+                                                  prim: prim, start: lists[3], last: lists[4])
+                    }
+                }
+            }
             symbols[number] = sym
         }
 
@@ -222,7 +276,7 @@ public enum OcadReader {
             let pos = Int(try r.u32(o + 16))
             let status = try r.u8(o + 30)
             guard pos > 0, status == 1 else { return }
-            let sym = Int(try r.i32(pos)), kind = try r.u8(pos + 4)
+            let sym = Int(try r.i32(pos)), kind = try r.u8(pos + 4), angle = Double(try r.i16(pos + 6)) / 10
             let n = Int(try r.u32(pos + nItemOffset))
             guard n <= 1_000_000 else { throw OcadReadError.corrupt("implausible object point count") }
             var pts: [(x: Double, y: Double, xFlags: UInt8, yFlags: UInt8)] = []
@@ -231,7 +285,7 @@ public enum OcadReader {
                 let rx = try r.i32(pos + elementHeader + k * 8), ry = try r.i32(pos + elementHeader + 4 + k * 8)
                 pts.append((Double(rx >> 8) / 100, Double(ry >> 8) / 100, UInt8(truncatingIfNeeded: rx), UInt8(truncatingIfNeeded: ry)))
             }
-            objects.append(OcadMap.Object(symbol: sym, kind: kind, points: pts))
+            objects.append(OcadMap.Object(symbol: sym, kind: kind, points: pts, angleDeg: angle))
         }
 
         return OcadMap(version: version, scale: scale, realWorldOffset: offset, gridAngleDeg: Double(par["a"] ?? "") ?? 0,
@@ -296,11 +350,32 @@ extension OcadMap {
     }
 
     /// Point symbol elements with hex colors and priorities from this file's color table.
-    public func pointElements(of s: Symbol) -> [PointElement] {
-        s.rawPointElements.compactMap { e in
+    public func pointElements(of s: Symbol) -> [PointElement] { elements(s.rawPointElements) }
+
+    /// The symbols OCAD repeats along the line and draws at its ends (fence tags, bridge ends); nil = none.
+    public func lineDecoration(of s: Symbol) -> LineDecoration? {
+        guard let d = s.rawDecoration else { return nil }
+        let prim = elements(d.prim), start = elements(d.start), last = elements(d.last)
+        guard !prim.isEmpty || !start.isEmpty || !last.isEmpty else { return nil }
+        // Reach from the line (for redraw bounds): the farthest element.
+        let reach = (prim + start + last).map(\.extentMM).max() ?? 0
+        var deco = LineDecoration(kind: .symbols, sizeMM: (reach * 100).rounded() / 100, spacingMM: d.main,
+                                  pairMM: d.within > 0 ? d.within : nil,
+                                  hidesLine: s.lineWidthMM == nil && s.doubleLine == nil ? true : nil)
+        deco.elements = prim.isEmpty ? nil : prim
+        deco.count = prim.isEmpty ? nil : d.count
+        deco.endMM = prim.isEmpty ? nil : d.end
+        deco.startElements = start.isEmpty ? nil : start
+        deco.endElements = last.isEmpty ? nil : last
+        return deco
+    }
+
+    private func elements(_ raw: [Symbol.RawElement]) -> [PointElement] {
+        raw.compactMap { e in
             guard let kind = PointElement.Kind(rawValue: e.kind) else { return nil }
             return PointElement(kind: kind, colorHex: colors[e.color] ?? "#000000", priority: colorOrder[e.color] ?? 0,
-                                lineWidthMM: e.lw, diameterMM: e.diam, points: e.pts.isEmpty ? [Point2D(x: 0, y: 0)] : e.pts)
+                                lineWidthMM: e.lw, diameterMM: e.diam, points: e.pts.isEmpty ? [Point2D(x: 0, y: 0)] : e.pts,
+                                flatEnds: e.flat ? true : nil)
         }
     }
 
@@ -315,6 +390,30 @@ extension OcadMap {
             return Point2D(x: offset.x + mx * ca - my * sa, y: offset.y + mx * sa + my * ca)
         }
 
+        // The map's own symbols in OCCA's IOF colour order, so its objects layer like OCAD draws them and next to
+        // objects drawn with OCCA's sets.
+        let standard = MapStandard.for(scale: Int(scale.rounded()))
+        let own = Dictionary(symbolSet(name: "", sourceFile: "").symbols.map { ($0.number, $0.withIOFColorOrder(standard: standard)) },
+                             uniquingKeysWith: { a, _ in a })
+        func useOwnSymbol(_ f: inout Feature, _ number: Int) {
+            guard let s = own[number] else { return }
+            f.fileSymbol = true
+            f.colorPriority = s.colorPriority
+            f.casingPriority = s.casingPriority
+            switch f.kind {
+            case .area:
+                f.patterns = s.patterns
+                f.colorHex = s.colorHex   // white for pattern-only areas (fill off in OCAD)
+            case .point:
+                if let se = s.pointElements, var fe = f.pointElements, se.count == fe.count {
+                    for k in fe.indices { fe[k].priority = se[k].priority }
+                    f.pointElements = fe
+                }
+            default:
+                break
+            }
+        }
+
         var report = OcadImportReport()
         var out: [Feature] = []
         for obj in objects {
@@ -325,8 +424,13 @@ extension OcadMap {
                 guard let sym = symbols[obj.symbol], let first = obj.points.first else { report.skippedPoints += 1; continue }
                 let elements = pointElements(of: sym)
                 guard !elements.isEmpty else { report.skippedPoints += 1; continue }
-                out.append(Feature.point(at: world(first.x, first.y), elements: elements, name: "\(sym.code) \(sym.name)",
-                                         symbolCode: sym.code, symbolName: sym.name))
+                var p = Feature.point(at: world(first.x, first.y), elements: elements, name: "\(sym.code) \(sym.name)",
+                                      symbolCode: sym.code, symbolName: sym.name)
+                useOwnSymbol(&p, sym.number)
+                // OCAD angle (counter-clockwise, on paper) + grid rotation → OCCA rotation (clockwise from north).
+                let rot = ((-(obj.angleDeg + gridAngleDeg)).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+                if rot > 1e-6, 360 - rot > 1e-6 { p.rotationDeg = (rot * 10).rounded() / 10 }
+                out.append(p)
                 report.imported += 1
                 continue
             default: report.skippedText += 1; continue
@@ -365,7 +469,7 @@ extension OcadMap {
                 return nodes
             }
             let nodes = ring(parts[0])
-            guard nodes.count >= (isArea ? 3 : 2) else { continue }
+            guard nodes.count >= (isArea ? 3 : 2) else { report.skippedTooFewPoints += 1; continue }
             let holes = isArea ? parts.dropFirst().map(ring).filter { $0.count >= 3 } : []
             if !isArea, parts.count > 1 { report.droppedHoles += parts.count - 1 }
 
@@ -380,12 +484,32 @@ extension OcadMap {
                             symbolCode: code,
                             symbolName: sym?.name)
             if let style { f.apply(style) }
+            if !isArea, let sym { f.decoration = lineDecoration(of: sym) }
+            useOwnSymbol(&f, obj.symbol)
             if !holes.isEmpty {
                 f.holes = holes
                 f.normalizeHoles()
             }
             out.append(f)
             report.imported += 1
+
+            // Area border (OCAD BorderSym): OCCA areas have no outline, so the border becomes closed lines of the border
+            // symbol, one per ring, drawn like any other line object with that symbol.
+            if isArea, let bn = sym?.borderSymbol, let border = symbols[bn], border.kind == 2, let bstyle = lineStyle(of: border) {
+                for r in [f.nodes] + (f.holes ?? []) where r.count >= 3 {
+                    var line = r
+                    line.append(BezierNode(point: r[0].point, inHandle: r[0].inHandle))
+                    line[0].inHandle = nil
+                    var g = Feature(name: [border.code, border.name].filter { !$0.isEmpty }.joined(separator: " "), kind: .line,
+                                    colorHex: bstyle.colorHex, widthMM: bstyle.widthMM, nodes: line,
+                                    symbolCode: border.code, symbolName: border.name)
+                    g.apply(bstyle)
+                    g.decoration = lineDecoration(of: border)
+                    useOwnSymbol(&g, bn)
+                    out.append(g)
+                    report.borderLines += 1
+                }
+            }
         }
         return (out, report)
     }

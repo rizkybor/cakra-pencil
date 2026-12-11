@@ -115,6 +115,10 @@ public struct Feature: Codable, Identifiable, Hashable, Sendable {
     /// symbol set when drawn/exported, like the color priorities; not needed in the saved file.
     public var patterns: [AreaPattern]?
     public var decoration: LineDecoration?
+    /// Imported from an OCAD map: drawn with that map's own symbol (colour levels, area pattern, line decoration) set on
+    /// import, not with a symbol set's symbol of the same code (the map's own variants such as 518.3 or 501.110 would
+    /// otherwise get another symbol's look or none). Cleared when the object gets another symbol.
+    public var fileSymbol: Bool?
 
     public init(id: UUID = UUID(), name: String = "", kind: FeatureKind, colorHex: String, widthMM: Double,
                 nodes: [BezierNode], isVisible: Bool = true, isLocked: Bool = false, createdAt: Date = Date(),
@@ -534,6 +538,11 @@ extension Feature {
         let oldPrefix = symbolCode.map { "\($0) " }
         symbolCode = s.code
         symbolName = s.name
+        fileSymbol = nil
+        colorPriority = nil
+        casingPriority = nil
+        patterns = nil
+        decoration = nil
         colorHex = s.colorHex
         casingColorHex = nil
         innerWidthMM = nil

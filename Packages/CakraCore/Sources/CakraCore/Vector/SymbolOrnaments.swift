@@ -266,6 +266,8 @@ public enum SymbolOrnaments {
             let o = size / 2
             return [.polyline(offset(points, by: o, yUp: yUp), widthMM: w, colorHex: c),
                     .polyline(offset(points, by: -o, yUp: yUp), widthMM: w, colorHex: c)]
+        case .symbols:
+            return ocadSymbols(deco, path: path, u: u, yUp: yUp)
         case .taper:
             return [.polygon(tapered(path, widthMM: lineWidthMM, tipMM: deco.widthMM, lengthMM: deco.sizeMM, u: u, yUp: yUp), colorHex: c)]
         case .endTicks:
@@ -369,10 +371,65 @@ public enum SymbolOrnaments {
             case .triangles:
                 let r = right(t), h = size * sqrt(3) / 2
                 out.append(.polygon([add(p, t, -size / 2), add(p, t, size / 2), add(p, r, h)], colorHex: c))
-            case .edges, .taper, .endTicks:
+            case .edges, .taper, .endTicks, .symbols:
                 break
             }
         }
+        return out
+    }
+
+    /// OCAD line symbol decoration (`LineDecoration.Kind.symbols`): shapes at the joints of the end and main segments
+    /// (main segments stretched so they fit the line evenly, as OCAD does), plus the start and end shapes.
+    static func ocadSymbols(_ d: LineDecoration, path: Path, u: Double, yUp: Bool) -> [OrnamentMark] {
+        let total = path.total
+        func place(_ els: [PointElement], at s: Double) -> [OrnamentMark] {
+            let (p, t) = path.at(s)
+            // Element y is to the left of the drawing direction = minus right.
+            let r = yUp ? Point2D(x: t.y, y: -t.x) : Point2D(x: -t.y, y: t.x)
+            func w(_ q: Point2D) -> Point2D { Point2D(x: p.x + (t.x * q.x - r.x * q.y) * u, y: p.y + (t.y * q.x - r.y * q.y) * u) }
+            return els.drawingOrder.compactMap { e -> OrnamentMark? in
+                switch e.kind {
+                case .line:
+                    guard e.points.count > 1, e.lineWidthMM > 0 else { return nil }
+                    return .polyline(e.points.map(w), widthMM: e.lineWidthMM, colorHex: e.colorHex)
+                case .area:
+                    guard e.points.count > 2 else { return nil }
+                    return .polygon(e.points.map(w), colorHex: e.colorHex)
+                case .circle:
+                    guard e.diameterMM > 0, e.lineWidthMM > 0 else { return nil }
+                    let c = e.points.first ?? Point2D(x: 0, y: 0), rad = e.diameterMM / 2
+                    let ring = (0...24).map { k -> Point2D in
+                        let a = 2 * Double.pi * Double(k) / 24
+                        return w(Point2D(x: c.x + cos(a) * rad, y: c.y + sin(a) * rad))
+                    }
+                    return .polyline(ring, widthMM: e.lineWidthMM, colorHex: e.colorHex)
+                case .dot:
+                    guard e.diameterMM > 0 else { return nil }
+                    return .dot(w(e.points.first ?? Point2D(x: 0, y: 0)), diameterMM: e.diameterMM, colorHex: e.colorHex)
+                }
+            }
+        }
+        var out: [OrnamentMark] = []
+        if let els = d.elements, !els.isEmpty, let n = d.count, n > 0, d.spacingMM > 0 {
+            let main = d.spacingMM * u, end = max(d.endMM ?? 0, 0) * u, within = (d.pairMM ?? 0) * u
+            var joints: [Double] = []
+            if total <= 2 * end {
+                joints = [total / 2]
+            } else {
+                let k = max(1, Int(((total - 2 * end) / main).rounded()))
+                guard k < 20_000 else { return [] }
+                let step = (total - 2 * end) / Double(k)
+                joints = (0...k).map { end + Double($0) * step }
+            }
+            for j in joints {
+                for i in 0..<n {
+                    let s = j + (Double(i) - Double(n - 1) / 2) * within
+                    if s >= 0, s <= total { out += place(els, at: s) }
+                }
+            }
+        }
+        if let els = d.startElements { out += place(els, at: 0) }
+        if let els = d.endElements { out += place(els, at: total) }
         return out
     }
 

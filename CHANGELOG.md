@@ -59,6 +59,11 @@ New standards, indoor maps and cutting tools. Mac and iPad.
 - **Improved:** A cleaner Export window for the map sheet and courses: the PDF is the default, other formats (raster, OOM .omap, DXF, IOF XML, PNG) are optional and folded away, and the longer explanations moved into ⓘ hints.
 - **Improved:** GeoPDF exports use the official IOF CMYK colours; OOM .omap exports carry the same CMYK values.
 - **Improved:** The course overprint in PDF follows the IOF rule: lower purple is placed in the colour order instead of multiply (the screen preview is unchanged).
+- **Fixed:** OCAD (.ocd) import draws the symbols OCAD repeats along a line (fence tags, small tags on 202 / 516 / 518) and at its ends (bridge ends), from the OCAD map's own symbol definitions.
+- **Fixed:** OCAD areas whose symbol has a border line (521 buildings, 522 canopies, 301 / 501 / 520 outlines) now import with that outline as a closed line of the border symbol.
+- **Fixed:** Objects imported from an OCAD map keep that map's own symbols (colour order, area patterns, line decorations). Before, any symbol code the map shared with OCCA's sets took OCCA's look, and codes OCCA doesn't have (e.g. 518.3, 501.110) lost their layer, so many objects were hidden under areas.
+- **Fixed:** OCAD point symbols keep their sharp shapes (flat line ends and mitred corners, e.g. 313 water feature, 521.15 small building, 701 start triangle), rotated point objects keep their angle, and a line symbol's frame is drawn under it when wider.
+- **Improved:** The OCAD import summary counts the outlines added and the objects skipped for having too few points.
 
 ### App
 

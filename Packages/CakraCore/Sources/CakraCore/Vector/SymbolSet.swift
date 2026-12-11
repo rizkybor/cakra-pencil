@@ -104,8 +104,8 @@ public struct SymbolSet: Codable, Identifiable, Hashable, Sendable {
 
     /// 1 = basic symbols, 2 = point symbol shapes, 3 = IOF line widths + double lines, 4 = dashes + line caps,
     /// 5 = Color Hierarchy (color table order), 6 = main line + double-line fill (railway), 7 = area patterns (hatch,
-    /// dot structures).
-    public static let currentReaderVersion = 7
+    /// dot structures), 8 = OCAD line symbol decorations (fence tags, bridge ends), 9 = flat-ended point elements, frame lines.
+    public static let currentReaderVersion = 9
 
     public var isOutdated: Bool { (readerVersion ?? 0) < Self.currentReaderVersion }
 
@@ -159,6 +159,7 @@ extension OcadMap {
                                   colorHex: color, lineWidthMM: s.lineWidthMM, isEnabled: true,
                                   pointElements: elements.isEmpty ? nil : elements, lineStyle: style)
                 m.patterns = patterns.isEmpty ? nil : patterns
+                if kind == .line { m.decoration = lineDecoration(of: s) }
                 // Color Hierarchy from this file's color table.
                 if kind == .point, let top = elements.map(\.priority).min() {
                     m.colorPriority = top
@@ -290,6 +291,10 @@ public struct LineDecoration: Codable, Hashable, Sendable {
         /// The line drawn as a polygon with pointed ends: full width in the middle, narrowing to `widthMM` over
         /// `sizeMM` at each end (107 erosion gully).
         case taper
+        /// OCAD line symbol decoration: groups of `count` small shapes (`elements`, `pairMM` apart) at the joints of
+        /// end segments `endMM` long and main segments about `spacingMM` long, plus `startElements` / `endElements` at
+        /// the line ends. Element x runs along the line, y to its left (OCAD symbol coordinates, paper mm).
+        case symbols
     }
 
     public var kind: Kind
@@ -313,6 +318,13 @@ public struct LineDecoration: Codable, Hashable, Sendable {
     public var hidesLine: Bool?
     /// Further decorations drawn with this one (e.g. 532: edges + steps; 511: edges + bars).
     public var more: [LineDecoration]?
+    /// `.symbols`: the repeated shape, the shapes at the start and end of the line, the number of shapes per group
+    /// and the length of the end segments (paper mm).
+    public var elements: [PointElement]?
+    public var startElements: [PointElement]?
+    public var endElements: [PointElement]?
+    public var count: Int?
+    public var endMM: Double?
 
     public init(kind: Kind, sizeMM: Double, widthMM: Double = 0, spacingMM: Double, angleDeg: Double = 90, pairMM: Double? = nil,
                 offsetMM: Double? = nil, onDashes: Bool? = nil, hidesLine: Bool? = nil, more: [LineDecoration]? = nil) {
@@ -345,6 +357,12 @@ public struct LineDecoration: Codable, Hashable, Sendable {
         d.sizeMM = r(sizeMM); d.widthMM = r(widthMM); d.spacingMM = r(spacingMM)
         d.pairMM = pairMM.map(r); d.offsetMM = offsetMM.map(r)
         d.more = more?.map { $0.scaled(by: k) }
+        func el(_ e: PointElement) -> PointElement {
+            PointElement(kind: e.kind, colorHex: e.colorHex, priority: e.priority, lineWidthMM: r(e.lineWidthMM),
+                         diameterMM: r(e.diameterMM), points: e.points.map { Point2D(x: $0.x * k, y: $0.y * k) }, flatEnds: e.flatEnds)
+        }
+        d.elements = elements?.map(el); d.startElements = startElements?.map(el); d.endElements = endElements?.map(el)
+        d.endMM = endMM.map(r)
         return d
     }
 }

@@ -75,7 +75,7 @@ extension Array where Element == Feature {
     public func withColorPriorities(_ lookup: (String, String?) -> MapSymbol?) -> [Feature] {
         var cache: [String: MapSymbol?] = [:]
         return map { f in
-            guard let code = f.symbolCode else { return f }
+            guard let code = f.symbolCode, f.fileSymbol != true else { return f }
             let key = code + "\u{1}" + (f.symbolName ?? "")
             let s: MapSymbol?
             if let hit = cache[key] { s = hit } else { s = lookup(code, f.symbolName); cache[key] = s }
@@ -87,7 +87,9 @@ extension Array where Element == Feature {
             }
             // Patterns / decorations belong to the symbol's standard look: areas get the pattern, lines the decoration.
             if f.kind == .area { g.patterns = s.kind == .area ? s.patterns : nil }
-            if f.kind == .line { g.decoration = s.kind == .line ? s.decoration : nil }
+            // A symbol without a decoration keeps the object's own when it is the same symbol (OCAD fence tags read on
+            // import, while the set read the symbol without them).
+            if f.kind == .line { g.decoration = s.kind == .line ? (s.decoration ?? (s.name == f.symbolName ? f.decoration : nil)) : nil }
             // Point elements: the color levels of the symbol's elements (same shape), so each element is painted at its
             // own level in the same color table as the other objects.
             if f.kind == .point, let se = s.pointElements, var fe = g.pointElements, se.count == fe.count {

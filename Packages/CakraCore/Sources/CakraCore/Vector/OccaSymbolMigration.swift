@@ -53,7 +53,8 @@ public enum OccaSymbolMigration {
     }
 
     static func refreshed(_ f: Feature, standard: MapStandard, lookup: (String, String?) -> MapSymbol?) -> Feature? {
-        guard var code = f.symbolCode else { return nil }
+        // Objects imported from an OCAD map keep that map's own symbol.
+        guard var code = f.symbolCode, f.fileSymbol != true else { return nil }
         var g = f
         // Renamed symbols.
         if let name = f.symbolName, let to = renames[standard]?["\(code)|\(name)"] {
