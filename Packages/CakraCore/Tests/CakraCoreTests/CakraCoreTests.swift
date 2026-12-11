@@ -1874,7 +1874,10 @@ extension CoursePlannerTests {
         XCTAssertTrue(marks.contains { if case .fill = $0 { return true } else { return false } }, "Filled rectangle on course A")
         XCTAssertFalse(marks.contains { m in if case let .polyline(p, false) = m { return p.count == 2 && p[1].x == 30 } else { return false } },
                        "Course B-only line not shown on A")
-        guard case let .image(name, _, w, h)? = marks.first else { return XCTFail("Image should be bottom-most") }
+        // Objects follow the layer order (last in the list = front), above the course.
+        guard case let .image(name, _, w, h)? = marks.last(where: { if case .image = $0 { return true } else { return false } }) else {
+            return XCTFail("Image missing")
+        }
         XCTAssertEqual(name, "logo.png")
         XCTAssertEqual(w, 80, accuracy: 1e-9, "20 mm × 4 m/mm")
         XCTAssertEqual(h, 40, accuracy: 1e-9)

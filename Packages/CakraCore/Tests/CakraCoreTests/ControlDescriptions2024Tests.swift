@@ -302,3 +302,45 @@ final class DescriptionSheetPrintTests: XCTestCase {
         XCTAssertEqual(old.effectiveFillOpacity, CourseItem.transparentFillOpacity)
     }
 }
+
+/// Course object borders and layer order.
+final class CourseItemLayerAndBorderTests: XCTestCase {
+    private let sheet = SheetSpec(scaleDenominator: 4000)
+
+    func testBorderNoneDefaultAndCustom() {
+        var r = CourseItem(kind: .rectangle, points: [Point2D(x: 0, y: 0), Point2D(x: 10, y: 10)])
+        func strokes(_ i: CourseItem) -> Int { i.marks(sheet: sheet).filter { if case .polyline = $0 { return true } else { return false } }.count }
+        func widths(_ i: CourseItem) -> [Double] { i.marks(sheet: sheet).compactMap { if case let .width(w?) = $0 { return w } else { return nil } } }
+        XCTAssertEqual(strokes(r), 1)
+        XCTAssertTrue(widths(r).isEmpty, "Default = course line width")
+        r.borderWidthMM = 0
+        XCTAssertEqual(strokes(r), 0, "No border")
+        XCTAssertFalse(r.hasBorder)
+        r.borderWidthMM = 1
+        XCTAssertEqual(strokes(r), 1)
+        XCTAssertEqual(widths(r).first ?? 0, sheet.groundMeters(forPaperMM: 1), accuracy: 1e-9)
+        var l = CourseItem(kind: .line, points: [Point2D(x: 0, y: 0), Point2D(x: 10, y: 0)])
+        l.borderWidthMM = 0.5
+        XCTAssertEqual(widths(l).first ?? 0, sheet.groundMeters(forPaperMM: 0.5), accuracy: 1e-9)
+    }
+
+    func testObjectsDrawnInLayerOrderAboveTheCourse() {
+        let s = ControlPoint(kind: .start, position: Point2D(x: 0, y: 0))
+        let f = ControlPoint(kind: .finish, position: Point2D(x: 100, y: 0))
+        var set = CourseSet(controls: [s, f], courses: [Course(name: "A", controlIDs: [s.id, f.id])])
+        var panel = CourseItem(kind: .rectangle, points: [Point2D(x: 0, y: 0), Point2D(x: 10, y: 10)])
+        panel.filled = true; panel.fillOpacity = 1
+        let logo = CourseItem(kind: .image, points: [Point2D(x: 5, y: 5)], imageName: "logo.png", imageAspect: 1)
+        set.items = [panel, logo]
+        let marks = CourseOverprint.make(set, course: set.courses[0], sheet: sheet).marks
+        let fill = marks.firstIndex { if case .fill = $0 { return true } else { return false } }!
+        let image = marks.firstIndex { if case .image = $0 { return true } else { return false } }!
+        let course = marks.firstIndex { if case .polyline = $0 { return true } else { return false } }!
+        XCTAssertLessThan(course, fill, "Objects above the course")
+        XCTAssertLessThan(fill, image, "Logo above the panel (list order)")
+        set.items = [logo, panel]
+        let again = CourseOverprint.make(set, course: set.courses[0], sheet: sheet).marks
+        XCTAssertLessThan(again.firstIndex { if case .image = $0 { return true } else { return false } }!,
+                          again.firstIndex { if case .fill = $0 { return true } else { return false } }!)
+    }
+}

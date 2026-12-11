@@ -77,6 +77,8 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
     public var filled: Bool?
     /// Fill opacity when `filled` (nil = transparent, `transparentFillOpacity`; 1 = solid).
     public var fillOpacity: Double?
+    /// Rectangle / ellipse border and line width on paper (mm): nil = the course line width, 0 = no border.
+    public var borderWidthMM: Double?
     /// File name in the project package's image folder.
     public var imageName: String?
     /// Image height / width.
@@ -141,6 +143,18 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
     public static let swatches = ["#A626FF", "#000000", "#E8202A", "#0072CE", "#00A651", "#F7941D", "#FFFFFF"]
     public var isFilled: Bool { filled ?? false }
     public static let transparentFillOpacity = 0.35
+    /// Border / line widths offered in the editor (mm); 0 = none (shapes only).
+    public static let borderPresetsMM: [Double] = [0, 0.1, 0.15, 0.2, 0.25, 0.35, 0.5, 0.7, 1, 1.5, 2, 3]
+    public static let borderRangeMM: ClosedRange<Double> = 0...5
+    public var hasBorder: Bool { (borderWidthMM ?? 1) > 0 }
+
+    /// Outline as marks: the course line width (nil), a custom width, or nothing (0).
+    private func strokeMarks(_ pts: [Point2D], closed: Bool, sheet: SheetSpec) -> [CourseMark] {
+        guard let w = borderWidthMM else { return [.polyline(pts, closed: closed)] }
+        guard w > 0 else { return [] }
+        let mm = min(w, Self.borderRangeMM.upperBound)
+        return [.width(sheet.groundMeters(forPaperMM: mm)), .polyline(pts, closed: closed), .width(nil)]
+    }
     public var effectiveFillOpacity: Double { min(max(fillOpacity ?? Self.transparentFillOpacity, 0), 1) }
     public var isSolidFill: Bool { isFilled && effectiveFillOpacity >= 0.999 }
 
@@ -348,9 +362,9 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
         case .rectangle, .ellipse:
             let pts = outline
             guard pts.count >= 3 else { return [] }
-            return (isFilled ? [.fill(pts, opacity: effectiveFillOpacity)] : []) + [.polyline(pts, closed: true)]
+            return (isFilled ? [.fill(pts, opacity: effectiveFillOpacity)] : []) + strokeMarks(pts, closed: true, sheet: sheet)
         case .line:
-            return points.count >= 2 ? [.polyline(points, closed: false)] : []
+            return points.count >= 2 ? strokeMarks(points, closed: false, sheet: sheet) : []
         case .mapIssue, .markedRoute, .outOfBoundsBoundary, .outOfBoundsArea, .crossingPoint, .outOfBoundsRoute, .firstAid,
              .refreshment, .mapExchange:
             return iofMarks(sheet: sheet)

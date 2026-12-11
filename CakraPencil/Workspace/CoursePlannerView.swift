@@ -948,7 +948,7 @@ struct CoursePlannerPanel: View {
                         .font(.system(size: CP.fs(11))).foregroundStyle(CP.inkMuted)
                         .padding(.bottom, CP.Space.xs)
                 }
-                group("Objects (\(items.count))") {
+                group("Objects (\(items.count)) · top of the list = front") {
                     if items.isEmpty {
                         Text("No text, shapes, or images yet.").font(.system(size: CP.fs(13))).foregroundStyle(CP.inkMuted).padding(.vertical, 8)
                     }
@@ -995,6 +995,7 @@ struct CoursePlannerPanel: View {
                         .foregroundStyle(CP.ink).lineLimit(1)
                     Spacer(minLength: CP.Space.s)
                     Text(Self.scopeLabel(it, in: set)).font(.system(size: CP.fs(11))).foregroundStyle(CP.inkMuted).lineLimit(1)
+                    layerButtons(it)
                     Image(systemName: "chevron.right")
                         .font(.system(size: CP.fs(11), weight: .semibold))
                         .foregroundStyle(CP.inkMuted)
@@ -1022,6 +1023,24 @@ struct CoursePlannerPanel: View {
         .background(selected ? Color(hexString: "#A626FF").opacity(0.06) : Color.clear, in: shape)
         .overlay(shape.strokeBorder(selected ? Color(hexString: "#A626FF").opacity(0.35) : Color.clear))
         .clipShape(shape)
+    }
+
+    /// ↑ one layer up (toward the front), ↓ one layer down. The list shows the front object first.
+    private func layerButtons(_ it: CourseItem) -> some View {
+        let all = set.allItems
+        let i = all.firstIndex { $0.id == it.id } ?? 0
+        return HStack(spacing: 2) {
+            Button { model.moveCourseItem(it.id, .forward) } label: { Image(systemName: "arrow.up") }
+                .disabled(i >= all.count - 1)
+                .accessibilityLabel("Bring \(it.displayName) forward")
+                .help("Bring forward (one layer up)")
+            Button { model.moveCourseItem(it.id, .backward) } label: { Image(systemName: "arrow.down") }
+                .disabled(i == 0)
+                .accessibilityLabel("Send \(it.displayName) backward")
+                .help("Send backward (one layer down)")
+        }
+        .font(.system(size: CP.fs(12), weight: .semibold))
+        .buttonStyle(.borderless)
     }
 
     /// "All courses" or the names of the courses the object appears on.
@@ -2062,6 +2081,50 @@ private struct PrintLayoutSection: View {
     }
 }
 
+/// Border of a rectangle / ellipse (None, course line width, or a width in mm) or the width of a line.
+private struct BorderWidthRow: View {
+    @ObservedObject var model: WorkspaceModel
+    let item: CourseItem
+    let allowsNone: Bool
+
+    /// nil = default (course line), then the presets (0 = none, shapes only).
+    private var steps: [Double?] {
+        [nil] + CourseItem.borderPresetsMM.filter { allowsNone || $0 > 0 }.map { Optional($0) }
+    }
+
+    private var index: Int {
+        guard let w = item.borderWidthMM else { return 0 }
+        return steps.indices.min { abs((steps[$0] ?? -9) - w) < abs((steps[$1] ?? -9) - w) } ?? 0
+    }
+
+    private var label: String {
+        guard let w = item.borderWidthMM else {
+            let mm = model.courseStyle.lineWidthMM * model.courseSet.effectiveAppearance.lineScale
+            return "Default (\(Fmt.mm(mm, decimals: 2)))"
+        }
+        return w <= 0 ? "None" : Fmt.mm(w, decimals: 2)
+    }
+
+    var body: some View {
+        Stepper(value: Binding(get: { index }, set: { i in
+            let v = steps[min(max(i, 0), steps.count - 1)]
+            model.updateCourseItem(item.id) { $0.borderWidthMM = v }
+        }), in: 0...(steps.count - 1)) {
+            HStack {
+                Text(allowsNone ? "Border" : "Line width")
+                Spacer()
+                Text(verbatim: label).font(CP.mono(13)).foregroundStyle(item.borderWidthMM == nil ? CP.inkMuted : CP.ink)
+            }
+        }
+        .accessibilityIdentifier("courseItemBorder")
+        .accessibilityValue(label)
+        if allowsNone, !item.hasBorder, !item.isFilled {
+            Text("No border and no fill: the shape is invisible on the map.")
+                .font(.system(size: CP.fs(11))).foregroundStyle(CP.inkMuted)
+        }
+    }
+}
+
 /// Description position: drag the purple box in the map area thumbnail, or pick a corner.
 private struct DescriptionPositionEditor: View {
     @ObservedObject var model: WorkspaceModel
@@ -2238,6 +2301,7 @@ private struct CourseItemEditor: View {
                     }
                 }), [.init(0, "None"), .init(1, "Transparent"), .init(2, "Solid")])
                 .accessibilityIdentifier("courseShapeFill")
+                BorderWidthRow(model: model, item: item, allowsNone: true)
             case .image:
                 Stepper(value: Binding(get: { item.widthMM ?? CourseItem.defaultImageWidthMM },
                                        set: { v in model.updateCourseItem(item.id) { $0.widthMM = v } }),
@@ -2246,7 +2310,7 @@ private struct CourseItemEditor: View {
                 }
                 .accessibilityIdentifier("courseImageWidth")
             case .line:
-                EmptyView()
+                BorderWidthRow(model: model, item: item, allowsNone: false)
             default:
                 Text(item.kind.placement == .tap ? "IOF course symbol. Drag it to move." : "IOF course symbol, sized for the map scale (\(model.project.sheet.mapStandard.label)).")
                     .font(.system(size: CP.fs(12))).foregroundStyle(CP.inkMuted)
@@ -2255,6 +2319,14 @@ private struct CourseItemEditor: View {
                 CourseItemColorRow(model: model, item: item)
             }
             CourseItemScopeRow(model: model, item: item)
+            HStack(spacing: CP.Space.xs) {
+                Text("Layer").font(.system(size: CP.fs(13))).foregroundStyle(CP.inkMuted)
+                Spacer()
+                Button { model.moveCourseItem(item.id, .front) } label: { Label("To front", systemImage: "square.3.layers.3d.top.filled") }
+                Button { model.moveCourseItem(item.id, .back) } label: { Label("To back", systemImage: "square.3.layers.3d.bottom.filled") }
+            }
+            .font(.system(size: CP.fs(12)))
+            .buttonStyle(PastelButtonStyle(tone: CP.sand))
             HStack(spacing: CP.Space.s) {
                 Button(role: .destructive) { withAnimation(.easeInOut(duration: 0.2)) { model.deleteCourseItem(item.id) } } label: {
                     Label("Delete", systemImage: "trash")
