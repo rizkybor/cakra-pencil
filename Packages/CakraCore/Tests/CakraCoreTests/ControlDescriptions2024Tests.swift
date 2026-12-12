@@ -580,3 +580,55 @@ final class CourseTextLayoutTests: XCTestCase {
         XCTAssertEqual(CourseItem(kind: .text, points: [], text: "x").effectiveLineSpacing, 1.25)
     }
 }
+
+final class CourseSymbolRotationTests: XCTestCase {
+    private func polylines(_ item: CourseItem, _ sheet: SheetSpec) -> [[Point2D]] {
+        item.marks(sheet: sheet).compactMap { if case let .polyline(p, _) = $0 { return p } else { return nil } }
+    }
+
+    func testPointSymbolsRotateClockwise() {
+        let sheet = SheetSpec()
+        let c = Point2D(x: 500, y: 500)
+        var cross = CourseItem(kind: .crossingPoint, points: [c])
+        XCTAssertTrue(cross.kind.isRotatable)
+        XCTAssertFalse(CourseItem.Kind.markedRoute.isRotatable)
+        // As drawn: the two lines run north–south.
+        let upright = polylines(cross, sheet)[0]
+        XCTAssertGreaterThan(abs(upright.last!.y - upright.first!.y), abs(upright.last!.x - upright.first!.x))
+        // 90° clockwise: east–west, the first (left) line ends up above the centre.
+        cross.rotationDegrees = 90
+        let turned = polylines(cross, sheet)[0]
+        XCTAssertGreaterThan(abs(turned.last!.x - turned.first!.x), abs(turned.last!.y - turned.first!.y))
+        XCTAssertGreaterThan(turned.map(\.y).reduce(0, +) / Double(turned.count), c.y)
+        // 715: the triangle tip (north at 0°) points east at 90°.
+        var exchange = CourseItem(kind: .mapExchange, points: [c], text: nil)
+        exchange.rotationDegrees = 90
+        let tri = polylines(exchange, sheet).max { $0.count < $1.count }!
+        let tip = tri.max { $0.x < $1.x }!
+        XCTAssertEqual(tip.y, c.y, accuracy: 1e-6)
+    }
+
+    func testCrossingPointOuterLength() {
+        // ISSprOM 710.1: lines 0.5 wide, 4.5 mm long overall (round ends), 1.0 apart inside.
+        guard let s = CourseItem.iofSymbol(["710.0", "710.1"], standard: .issprom), let e = s.pointElements?.first else { return XCTFail() }
+        let ys = e.points.map(\.y)
+        XCTAssertEqual((ys.max()! - ys.min()!) + e.lineWidthMM, 4.5, accuracy: 1e-9)
+        guard let iso = CourseItem.iofSymbol(["710.0", "710.1"], standard: .isom), let ie = iso.pointElements?.first else { return XCTFail() }
+        XCTAssertEqual((ie.points.map(\.y).max()! - ie.points.map(\.y).min()!) + ie.lineWidthMM, 3.0, accuracy: 1e-9)
+    }
+}
+
+final class CourseItemDuplicateTests: XCTestCase {
+    func testDuplicateKeepsEverythingButIDAndPosition() {
+        var item = CourseItem(kind: .text, points: [Point2D(x: 10, y: 20)], text: "U18MW", textHeightMM: 6)
+        item.colorHex = "#0072CE"; item.bold = true; item.textAlignment = .left; item.lineSpacing = 1.5
+        item.setScope([UUID()])
+        let copy = item.duplicated(offset: Point2D(x: 6, y: -6))
+        XCTAssertNotEqual(copy.id, item.id)
+        XCTAssertEqual(copy.points, [Point2D(x: 16, y: 14)])
+        var same = copy; same.id = item.id; same.points = item.points
+        XCTAssertEqual(same, item, "Text, style, alignment and courses copied")
+        var cross = CourseItem(kind: .crossingPoint, points: [Point2D(x: 0, y: 0)]); cross.rotationDegrees = 30
+        XCTAssertEqual(cross.duplicated(offset: Point2D(x: 1, y: 1)).rotationDegrees, 30)
+    }
+}

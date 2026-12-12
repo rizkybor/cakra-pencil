@@ -64,6 +64,9 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
         }
 
         public var isIOFSymbol: Bool { Self.iofSymbols.contains(self) }
+
+        /// IOF course symbols placed as a point, which can be rotated.
+        public var isRotatable: Bool { isIOFSymbol && placement == .tap }
     }
 
     public var id: UUID
@@ -98,6 +101,9 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
     public var textAlignment: CoursePrintLayout.HeadingAlignment?
     /// Text: distance between lines as a multiple of the letter height (nil = `defaultLineSpacing`).
     public var lineSpacing: Double?
+    /// IOF point course symbols (702, 710, 712, 713, 715): rotation in degrees, clockwise (nil = as drawn, pointing north).
+    /// E.g. 710 along the crossing, 715's triangle towards the next control.
+    public var rotationDegrees: Double?
 
     public init(id: UUID = UUID(), kind: Kind, points: [Point2D], text: String? = nil, textHeightMM: Double? = nil,
                 filled: Bool? = nil, imageName: String? = nil, imageAspect: Double? = nil, widthMM: Double? = nil, courseID: UUID? = nil) {
@@ -152,9 +158,11 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
         courseIDs = (ids?.isEmpty ?? true) ? nil : ids
     }
 
-    /// Shown on `course`? (nil = the all-controls view: all objects are shown.)
+    /// Shown on `course`? nil = the "All controls" view and master map: only objects shown on all courses, so the
+    /// per-course objects (e.g. each course's title) don't pile up there.
     public func shows(in course: Course?) -> Bool {
-        guard let course, let scope else { return true }
+        guard let scope else { return true }
+        guard let course else { return false }
         return scope.contains(course.id)
     }
 
@@ -182,6 +190,13 @@ public struct CourseItem: Codable, Hashable, Identifiable, Sendable {
         case .text: return (text?.isEmpty == false ? text! : "Text")
         default: return kind.label
         }
+    }
+
+    /// A copy with a new id, moved by `d` (same kind, text, style, rotation, courses and image file).
+    public func duplicated(offset d: Point2D) -> CourseItem {
+        var c = moved(by: d)
+        c.id = UUID()
+        return c
     }
 
     public func moved(by d: Point2D) -> CourseItem {

@@ -1927,7 +1927,8 @@ extension CoursePlannerTests {
         XCTAssertEqual(name, "logo.png")
         XCTAssertEqual(w, 80, accuracy: 1e-9, "20 mm × 4 m/mm")
         XCTAssertEqual(h, 40, accuracy: 1e-9)
-        XCTAssertEqual(set.items(for: nil).count, 5, "All controls: all objects")
+        XCTAssertEqual(set.items(for: nil).count, 3, "All controls: only objects shown on all courses")
+        XCTAssertFalse(set.items(for: nil).contains { $0.scope != nil }, "Per-course objects stay off the All controls map")
 
         let text = set.allItems[0]
         XCTAssertEqual(text.hitDistance(to: Point2D(x: 10, y: 10), sheet: sheet), 0)
