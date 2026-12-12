@@ -73,7 +73,8 @@ extension CourseItem {
         switch kind.placement {
         case .tap:
             guard let c = points.first else { return [] }
-            return Self.pointMarks(sym.pointElements ?? [], at: c, mpm: mpm, standard: standard) + [.level(nil)]
+            return Self.pointMarks(sym.pointElements ?? [], at: c, mpm: mpm, standard: standard, rotationDegrees: rotationDegrees ?? 0)
+                + [.level(nil)]
         case .line:
             guard points.count >= 2 else { return [] }
             if kind == .outOfBoundsRoute, let cross = Self.iofSymbol(["711.0"], standard: standard)?.pointElements {
@@ -108,9 +109,14 @@ extension CourseItem {
     }
 
     /// Point symbol elements (paper mm, y up) as overprint marks at `c`, each at its upper / lower purple level.
-    static func pointMarks(_ elements: [PointElement], at c: Point2D, mpm: Double, standard: MapStandard = .isom) -> [CourseMark] {
+    /// `rotationDegrees`: clockwise turn of the symbol around its position.
+    static func pointMarks(_ elements: [PointElement], at c: Point2D, mpm: Double, standard: MapStandard = .isom,
+                           rotationDegrees: Double = 0) -> [CourseMark] {
         var out: [CourseMark] = []
-        func at(_ p: Point2D) -> Point2D { Point2D(x: c.x + p.x * mpm, y: c.y + p.y * mpm) }
+        let a = -rotationDegrees * .pi / 180, ca = cos(a), sa = sin(a)
+        func at(_ p: Point2D) -> Point2D {
+            Point2D(x: c.x + (p.x * ca - p.y * sa) * mpm, y: c.y + (p.x * sa + p.y * ca) * mpm)
+        }
         for e in elements.drawingOrder {
             let o = e.points.first ?? Point2D(x: 0, y: 0)
             out.append(.level(level(e.priority, standard)))

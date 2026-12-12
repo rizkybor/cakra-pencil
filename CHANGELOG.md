@@ -49,6 +49,10 @@ New standards, indoor maps and cutting tools. Mac and iPad.
 
 ### Course planning
 
+- **New:** Duplicate for course objects (text, shapes, lines, images, IOF course symbols): the Duplicate button in the object panel, or right-click / touch and hold a row in the Objects list. The copy keeps text, style, rotation and courses, sits 3 mm right and down, in front of the original, and is selected. One undo step.
+- **Fixed:** the "All controls" view and master map show only the objects set to all courses; objects for one or some courses (e.g. each course's title) no longer pile up there. They stay in the Objects list and can be edited from any view.
+- **New:** the IOF point course symbols (702 map issue point, 710 crossing point, 712 first aid, 713 refreshment, 715 map exchange) can be rotated in the object panel (slider, 5° steps, quick angles): e.g. 710 along the crossing, 715's triangle towards the next control. Same on screen and in every export.
+- **Fixed:** 710 crossing point has its IOF length overall, round ends included (ISSprOM 710.1: 4.5 mm; ISOM 710: 3.0 mm); it was one line width too long. The other course symbols were checked against ISOM 2017-2 / ISSprOM 2019-2 and match (702, 707, 708, 709, 711, 712, 713, 715).
 - **Fixed:** a control used by several courses keeps its number in the same spot on every course (and in "All controls"): the number placement looks at the legs of all courses, not only the open one.
 - **Fixed:** printed control descriptions follow the IOF 2024 sample sheet: ink in DeviceCMYK (black 0/0/0/100 without rich black, purple 35/85/0/0), line weights relative to the box (thin 1/48, thick 1/20 of a box: 0.125 / 0.30 mm at 6 mm), thick lines between the heading rows and below the start, start triangle pointing right, codes in bold.
 - **Fixed:** a long event title on the control descriptions wraps onto more lines (the row grows) instead of being cut off with "..."; the organizer line is bold and, like the title, left-aligned. Same on screen.
