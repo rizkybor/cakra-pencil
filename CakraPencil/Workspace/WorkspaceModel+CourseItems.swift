@@ -51,6 +51,22 @@ extension WorkspaceModel {
         }
     }
 
+    /// Copy of the object, 3 mm (paper) right and down, right in front of the original and selected. One undo step.
+    func duplicateCourseItem(_ id: UUID) {
+        guard let original = courseSet.allItems.first(where: { $0.id == id }) else { return }
+        let d = project.sheet.groundMeters(forPaperMM: 3)
+        let copy = original.duplicated(offset: Point2D(x: d, y: -d))
+        editCourses { set in
+            var items = set.allItems
+            let i = items.firstIndex { $0.id == id } ?? items.count - 1
+            items.insert(copy, at: i + 1)
+            set.items = items
+        }
+        selectedCourseItemID = copy.id
+        selectedControlID = nil
+        notice = "\(original.kind.label) duplicated."
+    }
+
     func deleteCourseItem(_ id: UUID) {
         editCourses { set in
             set.items = set.allItems.filter { $0.id != id }

@@ -360,7 +360,7 @@ public struct CourseSet: Codable, Hashable, Sendable {
 
     public var isEmpty: Bool { controls.isEmpty && courses.isEmpty && allItems.isEmpty }
 
-    /// Extra objects shown on course `course` (nil = the "All controls" view: all objects).
+    /// Extra objects shown on course `course` (nil = the "All controls" view: the objects shown on all courses).
     public func items(for course: Course?) -> [CourseItem] {
         allItems.filter { $0.shows(in: course) }
     }

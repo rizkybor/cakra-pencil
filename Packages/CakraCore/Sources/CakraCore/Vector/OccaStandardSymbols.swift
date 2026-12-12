@@ -390,11 +390,13 @@ public enum OccaStandardSymbols {
         }
 
         /// Two lines curving outward, `length` long, `gap` apart inside (crossing points).
+        /// 710 crossing point: `length` is the outer length (OM) of each line, ends rounded, so the centre line is one line
+        /// width shorter (ISSprOM 710.1: 4.5 OM, 1.0 IM apart, 0.5 wide).
         func crossing(_ length: Double, _ gap: Double, _ lw: Double, _ color: String) -> [PointElement] {
-            let x0 = gap / 2 + lw / 2, bend = length * 0.12
+            let x0 = gap / 2 + lw / 2, bend = length * 0.12, half = (length - lw) / 2
             let left = (0...10).map { i -> (Double, Double) in
                 let t = Double(i) / 5 - 1
-                return (-x0 - bend * t * t, t * length / 2)
+                return (-x0 - bend * t * t, t * half)
             }
             return [lines(left, lw, color), lines(left.map { (-$0.0, $0.1) }, lw, color)]
         }

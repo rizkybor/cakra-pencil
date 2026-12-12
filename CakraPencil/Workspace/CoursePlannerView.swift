@@ -1043,6 +1043,10 @@ struct CoursePlannerPanel: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityIdentifier("courseItemRow")
             .help(selected ? "Close" : "Edit \(it.kind.label.lowercased())")
+            .contextMenu {
+                Button { model.duplicateCourseItem(it.id) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+                Button(role: .destructive) { model.deleteCourseItem(it.id) } label: { Label("Delete", systemImage: "trash") }
+            }
             if selected, let item = model.selectedCourseItem {
                 Divider().padding(.horizontal, CP.Space.s)
                 // Own identity (not the row's id, which is the scroll target), so each object gets a fresh editor.
@@ -2498,6 +2502,9 @@ private struct CourseItemEditor: View {
             default:
                 Text(item.kind.placement == .tap ? "IOF course symbol. Drag it to move." : "IOF course symbol, sized for the map scale (\(model.project.sheet.mapStandard.label)).")
                     .font(.system(size: CP.fs(12))).foregroundStyle(CP.inkMuted)
+                if item.kind.isRotatable {
+                    CourseSymbolRotationRow(model: model, item: item)
+                }
             }
             // IOF course symbols stay IOF purple (course overprint standard); layout objects take any colour.
             if item.kind != .image, !item.kind.isIOFSymbol {
@@ -2519,6 +2526,13 @@ private struct CourseItemEditor: View {
                 .buttonStyle(PastelButtonStyle(tone: CP.rose))
                 .accessibilityLabel("Delete \(item.kind.label.lowercased())")
                 .accessibilityIdentifier("deleteCourseItem")
+                Button { withAnimation(.easeInOut(duration: 0.2)) { model.duplicateCourseItem(item.id) } } label: {
+                    Label("Duplicate", systemImage: "plus.square.on.square")
+                }
+                .buttonStyle(PastelButtonStyle(tone: CP.sand))
+                .accessibilityLabel("Duplicate \(item.kind.label.lowercased())")
+                .accessibilityIdentifier("duplicateCourseItem")
+                .help("Duplicate: a copy 3 mm to the right and down, in front of this object")
                 Spacer(minLength: 0)
                 Button {
                     commit()
@@ -2743,6 +2757,49 @@ struct ToolLockBadge: View {
                 .foregroundStyle(CP.peach.strong)
                 .offset(x: 6, y: 4)
                 .accessibilityLabel("Needs a license key")
+        }
+    }
+}
+
+/// Rotation of an IOF point course symbol (702, 710, 712, 713, 715): slider, ±5° steps, quick angles, reset.
+private struct CourseSymbolRotationRow: View {
+    @ObservedObject var model: WorkspaceModel
+    let item: CourseItem
+
+    private var angle: Double { item.rotationDegrees ?? 0 }
+
+    private func set(_ v: Double) {
+        // Kept in −180…180, whole degrees; 0 is stored as nil (as drawn).
+        var d = v.truncatingRemainder(dividingBy: 360)
+        if d > 180 { d -= 360 } else if d <= -180 { d += 360 }
+        d = d.rounded()
+        model.updateCourseItem(item.id) { $0.rotationDegrees = d == 0 ? nil : d }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CP.Space.xs) {
+            HStack {
+                Text("Rotation")
+                Spacer()
+                Text(verbatim: "\(Int(angle))°").font(CP.mono(13))
+                Stepper("Rotation", value: Binding(get: { angle }, set: { set($0) }), step: 5).labelsHidden()
+                    .accessibilityIdentifier("courseSymbolRotationStepper")
+            }
+            Slider(value: Binding(get: { angle }, set: { set($0) }), in: -180...180)
+                .tint(CP.lavender.strong)
+                .accessibilityLabel("Rotation")
+                .accessibilityValue("\(Int(angle)) degrees")
+                .accessibilityIdentifier("courseSymbolRotation")
+            HStack(spacing: CP.Space.xs) {
+                ForEach([-90.0, -45, 0, 45, 90, 180], id: \.self) { a in
+                    Button { set(a) } label: { Text(verbatim: "\(Int(a))°").font(CP.mono(12)) }
+                        .buttonStyle(PastelButtonStyle(tone: angle == a ? CP.lavender : CP.sand))
+                        .accessibilityLabel("Rotate to \(Int(a)) degrees")
+                }
+            }
+            Text(item.kind == .mapExchange ? "Turn the triangle towards the next control." :
+                 item.kind == .crossingPoint ? "Turn the lines along the direction of the crossing." : "Clockwise; 0° = upright.")
+                .font(.system(size: CP.fs(11))).foregroundStyle(CP.inkMuted)
         }
     }
 }
